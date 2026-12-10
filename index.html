@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="medical" data-mode="light" data-card="auto">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Quỹ Khoa Khám Bệnh</title>
+
+  <!-- Cấu hình PWA cho Android & iOS -->
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" id="metaThemeColor" content="#f4f7f7" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Quỹ Khoa" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- MÀN HÌNH CHỜ KHI F5 (CHỐNG NHÁY FORM ĐĂNG NHẬP) -->
+  <div class="auth-splash" id="authSplash" aria-label="Đang tải">
+    <div class="auth-logo splash-pulse">
+      <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+    </div>
+  </div>
+
+  <!-- MÀN HÌNH ĐĂNG NHẬP / ĐĂNG KÝ (TỐI GIẢN, ƯU TIÊN ICON SVG) -->
+  <section class="auth-screen hidden" id="authScreen">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="auth-logo">
+          <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+        </div>
+        <h2>QUỸ KHOA KHÁM BỆNH</h2>
+      </div>
+
+      <form id="authForm">
+        <div class="auth-input-group hidden" id="authNameField">
+          <span class="auth-ico">
+            <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M6 16c.8-1.5 2-2 3-2s2.2.5 3 2"/><line x1="15" y1="10" x2="18" y2="10"/><line x1="15" y1="14" x2="18" y2="14"/></svg>
+          </span>
+          <input type="text" id="authDisplayName" placeholder="Họ và tên" maxlength="60" autocomplete="name" aria-label="Họ và tên" />
+        </div>
+
+        <div class="auth-input-group">
+          <span class="auth-ico">
+            <svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          </span>
+          <input type="text" id="authUsername" placeholder="Tên đăng nhập" required autocomplete="username" autocapitalize="none" spellcheck="false" aria-label="Tên đăng nhập" />
+        </div>
+
+        <div class="auth-input-group">
+          <span class="auth-ico">
+            <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </span>
+          <input type="password" id="authPassword" placeholder="Mật khẩu" required autocomplete="current-password" aria-label="Mật khẩu" />
+          <button type="button" class="auth-eye-btn" id="btnToggleAuthPw" aria-label="Hiện hoặc ẩn mật khẩu">
+            <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+
+        <div class="auth-input-group hidden" id="authConfirmField">
+          <span class="auth-ico">
+            <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+          </span>
+          <input type="password" id="authPasswordConfirm" placeholder="Nhập lại mật khẩu" autocomplete="new-password" aria-label="Nhập lại mật khẩu" />
+        </div>
+
+        <div class="auth-error hidden" id="authError"></div>
+
+        <button type="submit" class="btn-primary auth-submit" id="btnAuthSubmit">Đăng nhập</button>
+
+        <div class="auth-switch">
+          <span id="authSwitchText">Chưa có tài khoản?</span>
+          <button type="button" class="auth-switch-btn" id="btnToggleAuthMode">Đăng ký</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- ỨNG DỤNG CHÍNH (HIỂN THỊ SAU KHI ĐĂNG NHẬP) -->
+  <div class="app-root hidden" id="appRoot">
+    <div class="app-shell">
+     <!-- Header: Gạch nhấn dọc + phụ đề + tiêu đề + chọn tháng gọn + Avatar -->
+      <header class="topbar" id="topbar" data-tab="overview">
+        <div class="topbar-title-wrap">
+          <span class="title-accent-bar"></span>
+          <div class="title-stack">
+            <span class="title-sub">QUỸ KHOA KHÁM BỆNH</span>
+            <h1 id="pageTitle">TỔNG QUAN</h1>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div class="month-pill" id="monthBar">
+            <button type="button" class="month-pill-btn" id="btnPrevMonth" aria-label="Tháng trước">
+              <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+            <button type="button" class="month-pill-label" id="monthLabel" title="Bấm để về tháng hiện tại">T--/----</button>
+            <button type="button" class="month-pill-btn" id="btnNextMonth" aria-label="Tháng sau">
+              <svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+          </div>
+          <div class="avatar-menu-wrap" id="avatarMenuWrap">
+            <button type="button" class="header-avatar" id="headerAvatar" title="Giao diện & hiển thị" aria-label="Giao diện và hiển thị" aria-expanded="false">A</button>
+
+            <div class="avatar-dropdown" id="avatarDropdown" aria-hidden="true">
+              <button type="button" class="avatar-drop-row" id="btnOpenThemeModal">
+                <span class="drop-ico">
+                  <svg viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9z"/></svg>
+                </span>
+                <div class="drop-text">
+                  <strong>Phong cách trang trí</strong>
+                  <small id="currentThemeName">Y tế Tối giản</small>
+                </div>
+                <svg class="menu-chev" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+              </button>
+
+              <button type="button" class="avatar-drop-row" id="btnOpenCardThemeModal">
+                <span class="drop-ico">
+                  <svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+                </span>
+                <div class="drop-text">
+                  <strong>Giao diện thẻ Card</strong>
+                  <small id="currentCardThemeName">Theo phong cách chung</small>
+                </div>
+                <svg class="menu-chev" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+              </button>
+
+              <div class="avatar-drop-row">
+                <span class="drop-ico">
+                  <svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                </span>
+                <div class="drop-text">
+                  <strong>Chế độ Sáng / Tối</strong>
+                  <small>Bật nền tối dịu mắt</small>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="darkToggle" />
+                  <span class="slider"></span>
+                </label>
+              </div>
+              <button type="button" class="avatar-drop-row drop-danger" id="btnDropLogout">
+                <span class="drop-ico">
+                  <svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                </span>
+                <div class="drop-text">
+                  <strong>Đăng xuất</strong>
+                  <small>Thoát tài khoản hiện tại</small>
+                </div>
+              </button>
+			</div>
+          </div>
+        </div>
+      </header>
+
+      <!-- TAB 1: TỔNG QUAN -->
+      <main class="view active" id="tab-overview">
+        <section class="hero-scene" id="heroScene">
+          <div class="hero-flipper" id="heroFlipper">
+            <!-- Mặt trước -->
+            <div class="hero-face front">
+              <div class="hero-head-row">
+                <span class="hero-caption" id="heroLabel">Tổng quỹ</span>
+                <div class="hero-tools">
+                  <button type="button" class="hero-tool-btn" id="btnToggleEye" title="Ẩn / hiện số tiền" aria-label="Ẩn hiện số tiền"></button>
+                  <button type="button" class="hero-tool-btn" id="btnFlipToBack" title="Xem biểu đồ 6 tháng" aria-label="Xem biểu đồ">
+                    <svg viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                  </button>
+                  <button type="button" class="hero-tool-btn" id="btnHeroImg" title="Xuất ảnh tóm tắt tháng" aria-label="Xuất ảnh tóm tắt">
+                    <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                  </button>
+                  <button type="button" class="hero-tool-btn" id="btnHeroText" title="Sao chép báo cáo dạng chữ" aria-label="Sao chép báo cáo">
+                    <svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  </button>
+				</div>
+              </div>
+
+              <div class="hero-amount" id="heroBalance">
+                <span class="skeleton sk-lg"></span>
+              </div>
+
+              <div class="hero-stats">
+                <button type="button" class="stat-box" id="btnStatIn" title="Mở tab Khoản thu">
+                  <span class="stat-label"><i class="dot-in"></i>Thu<span class="chev">›</span></span>
+                  <strong class="stat-val" id="heroIncome"><span class="skeleton sk-sm"></span></strong>
+                </button>
+                <div class="stat-divider"></div>
+                <button type="button" class="stat-box" id="btnStatOut" title="Mở tab Khoản chi">
+                  <span class="stat-label"><i class="dot-out"></i>Chi<span class="chev">›</span></span>
+                  <strong class="stat-val" id="heroExpense"><span class="skeleton sk-sm"></span></strong>
+                </button>
+              </div>
+
+              <div class="ratio-track" aria-label="Tỷ lệ chi trên thu">
+                <div class="ratio-fill" id="ratioBarFill"></div>
+              </div>
+
+              <div class="hero-foot">
+                <span>Đầu kỳ <b id="heroOpening">0 ₫</b></span>
+                <span>Tháng này <b id="heroNet">0 ₫</b></span>
+              </div>
+            </div>
+
+            <!-- Mặt sau: Biểu đồ mini 6 tháng -->
+            <div class="hero-face back">
+              <div class="hero-head-row">
+                <span class="hero-caption">Biểu đồ 6 tháng gần nhất</span>
+                <div class="hero-tools">
+                  <span class="chart-legend"><i class="dot-in"></i>Thu <i class="dot-out"></i>Chi</span>
+                  <button type="button" class="hero-tool-btn" id="btnFlipToFront" title="Quay lại số dư" aria-label="Quay lại số dư">
+                    <svg viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="mini-chart" id="miniChart"></div>
+
+              <div class="hero-foot back-foot">
+                <span id="topExpenseText">Chưa có khoản chi trong tháng</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Danh sách giao dịch gom nhóm theo ngày -->
+        <section class="block">
+          <div class="block-head">
+            <h2>Giao dịch trong tháng</h2>
+            <span class="count-pill" id="overviewCount">0 mục</span>
+          </div>
+          <div class="grouped-list" id="overviewList">
+            <div class="skeleton-row"></div>
+            <div class="skeleton-row"></div>
+            <div class="skeleton-row"></div>
+          </div>
+        </section>
+      </main>
+
+      <!-- TAB 2: KHOẢN THU -->
+      <main class="view" id="tab-income">
+        <section class="summary-strip in">
+          <div>
+            <span class="strip-label">Tổng thu trong tháng</span>
+            <strong class="strip-amount" id="incomeTabTotal">0 ₫</strong>
+          </div>
+          <span class="strip-badge in" id="incomeTabCount">0 mục</span>
+        </section>
+
+        <div class="search-box">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="text" id="searchIncome" placeholder="Tìm khoản thu, hạng mục, người nộp..." />
+        </div>
+
+        <div class="tx-list" id="incomeList"></div>
+      </main>
+
+      <!-- TAB 3: KHOẢN CHI -->
+      <main class="view" id="tab-expense">
+        <section class="summary-strip out">
+          <div>
+            <span class="strip-label">Tổng chi trong tháng</span>
+            <strong class="strip-amount" id="expenseTabTotal">0 ₫</strong>
+          </div>
+          <span class="strip-badge out" id="expenseTabCount">0 mục</span>
+        </section>
+
+        <div class="search-box">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="text" id="searchExpense" placeholder="Tìm khoản chi, hạng mục, ghi chú..." />
+        </div>
+
+        <div class="tx-list" id="expenseList"></div>
+      </main>
+
+      <!-- TAB 4: THÊM -->
+      <main class="view" id="tab-more">
+        <!-- Thẻ tài khoản đang đăng nhập -->
+        <section class="block">
+          <div class="account-card">
+            <div class="account-avatar" id="accountAvatar">A</div>
+            <div class="account-info">
+              <div class="account-name-row">
+                <strong id="accountName">Đang tải...</strong>
+                <span class="role-badge" id="accountRoleBadge">Thành viên</span>
+              </div>
+              <small id="accountUsername">@quykhoa.com</small>
+            </div>
+            <div class="account-actions">
+              <button type="button" class="btn-logout-mini" id="btnLogout" title="Đăng xuất" aria-label="Đăng xuất">
+                <svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Quản trị tài khoản (Chỉ hiện với Admin) -->
+        <section class="block hidden" id="adminBlock">
+          <div class="block-head">
+            <h2>Quản trị hệ thống</h2>
+          </div>
+          <div class="menu-card">
+            <button type="button" class="menu-row" id="btnOpenUsersModal">
+              <span class="menu-ico">
+                <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              </span>
+              <div class="menu-text">
+                <strong>Quản lý phân quyền tài khoản</strong>
+                <small id="usersCountMeta">Cấp quyền Admin, Thủ quỹ, Thành viên</small>
+              </div>
+              <svg class="menu-chev" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+          </div>
+        </section>
+
+        <section class="block">
+          <div class="block-head">
+            <h2>Tiện ích quỹ khoa</h2>
+          </div>
+          <div class="menu-card">
+            <button type="button" class="menu-row" id="btnOpenPresetsModal">
+              <span class="menu-ico">
+                <svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+              </span>
+              <div class="menu-text">
+                <strong>Hạng mục & Mức tiền gợi ý</strong>
+                <small id="presetsSummary">Tùy chỉnh và đồng bộ Firebase</small>
+              </div>
+              <svg class="menu-chev" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+
+            <button type="button" class="menu-row" id="btnOpenGalleryModal">
+              <span class="menu-ico">
+                <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              </span>
+              <div class="menu-text">
+                <strong>Kho ảnh hóa đơn</strong>
+                <small id="gallerySummary">Xem chứng từ theo từng tháng</small>
+              </div>
+              <svg class="menu-chev" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+          </div>
+        </section>
+
+        <section class="block" id="reportBlock">
+          <div class="block-head">
+            <h2>Quản lý báo cáo Zalo</h2>
+          </div>
+          <div class="menu-card">
+            <button type="button" class="menu-row" id="btnImgFull">
+              <span class="menu-ico">
+                <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              </span>
+              <div class="menu-text">
+                <strong>Xuất ảnh tóm tắt tháng</strong>
+                <small>Chọn tháng, xem trước và gửi nhóm Zalo</small>
+              </div>
+              <svg class="menu-chev" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+
+            <button type="button" class="menu-row" id="btnZaloFull">
+              <span class="menu-ico">
+                <svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              </span>
+              <div class="menu-text">
+                <strong>Sao chép báo cáo dạng chữ</strong>
+                <small>Chọn tháng, xem trước và sao chép nhanh</small>
+              </div>
+              <svg class="menu-chev" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Nút nổi (+ cho Tổng quan / Khoản thu, - cho Khoản chi) -->
+    <button class="fab-add" id="fabAdd" aria-label="Thêm giao dịch" title="Thêm giao dịch"></button>
+
+    <!-- Thanh điều hướng nổi 4 tab -->
+    <nav class="floating-nav" id="floatingNav" aria-label="Điều hướng chính">
+      <button class="nav-btn active" data-tab="overview">
+        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+        <span>Tổng quan</span>
+      </button>
+      <button class="nav-btn" data-tab="income">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="8 12 12 8 16 12"/><line x1="12" y1="16" x2="12" y2="8"/></svg>
+        <span>Khoản thu</span>
+      </button>
+      <button class="nav-btn" data-tab="expense">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="16 12 12 16 8 12"/><line x1="12" y1="8" x2="12" y2="16"/></svg>
+        <span>Khoản chi</span>
+      </button>
+      <button class="nav-btn" data-tab="more">
+        <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/></svg>
+        <span>Thêm</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- MODAL 1: XEM CHI TIẾT GIAO DỊCH -->
+  <div class="modal-backdrop" id="detailModal" aria-hidden="true">
+    <div class="modal-sheet" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <span class="detail-badge" id="detailBadge">Khoản thu</span>
+        <button class="icon-btn" id="btnCloseDetail" aria-label="Đóng">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="detail-amount" id="detailAmount">+0 ₫</div>
+      <div class="detail-title" id="detailTitle">Nội dung</div>
+
+      <div class="detail-info-card">
+        <div class="detail-row">
+          <span>Ngày giao dịch</span>
+          <strong id="detailDate">--/--/----</strong>
+        </div>
+        <div class="detail-row" id="detailCatRow">
+          <span>Hạng mục</span>
+          <strong id="detailCategory"></strong>
+        </div>
+        <div class="detail-row" id="detailNoteRow">
+          <span>Ghi chú / Người nộp</span>
+          <strong id="detailNote"></strong>
+        </div>
+        <div class="detail-row" id="detailAuthorRow">
+          <span>Người ghi</span>
+          <strong id="detailAuthor"></strong>
+        </div>
+      </div>
+
+      <div class="detail-receipt-box hidden" id="detailReceiptBox">
+        <img id="detailReceiptImg" alt="Ảnh hóa đơn" />
+        <small>Bấm vào ảnh để xem phóng to</small>
+      </div>
+
+      <div class="modal-actions" id="detailActions">
+        <button type="button" class="btn-danger" id="btnDetailDelete">Xóa</button>
+        <button type="button" class="btn-primary" id="btnDetailEdit">Chỉnh sửa</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: THÊM / SỬA GIAO DỊCH -->
+  <div class="modal-backdrop" id="txModal" aria-hidden="true">
+    <div class="modal-sheet" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h3 id="modalTitle">Ghi khoản mới</h3>
+        <button class="icon-btn" id="btnCloseModal" aria-label="Đóng">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <form id="txForm">
+        <input type="hidden" id="txId" />
+
+        <div class="type-toggle">
+          <button type="button" class="type-opt active-in" id="typeIn" data-type="income">Khoản thu</button>
+          <button type="button" class="type-opt" id="typeOut" data-type="expense">Khoản chi</button>
+        </div>
+
+        <div class="field">
+          <label for="txAmount">Số tiền (VNĐ)</label>
+          <input type="text" id="txAmount" inputmode="numeric" placeholder="0" required autocomplete="off" />
+          <div class="chip-row" id="amountChips"></div>
+        </div>
+
+        <div class="field">
+          <label>Hạng mục gợi ý</label>
+          <div class="chip-wrap" id="categoryChips"></div>
+        </div>
+
+        <div class="field">
+          <label for="txTitle">Nội dung</label>
+          <input type="text" id="txTitle" placeholder="VD: Đóng quỹ tháng 12, Mua hoa quả..." required maxlength="100" />
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="txDate">Ngày</label>
+            <input type="date" id="txDate" required />
+          </div>
+          <div class="field">
+            <label for="txNote">Người nộp / Ghi chú</label>
+            <input type="text" id="txNote" placeholder="Không bắt buộc" maxlength="100" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Ảnh hóa đơn / biên lai</label>
+          <input type="file" id="receiptFileInput" accept="image/*" class="hidden" />
+
+          <button type="button" class="receipt-pick-btn" id="btnPickReceipt">
+            <svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+            <span id="receiptPickLabel">Chọn hoặc chụp ảnh hóa đơn</span>
+          </button>
+
+          <div class="receipt-preview-wrap hidden" id="receiptPreviewWrap">
+            <img id="receiptPreviewThumb" alt="Ảnh hóa đơn đính kèm" />
+            <div class="receipt-preview-actions">
+              <button type="button" class="chip" id="btnZoomFormReceipt">Xem ảnh lớn</button>
+              <button type="button" class="chip" id="btnChangeReceipt">Đổi ảnh</button>
+              <button type="button" class="chip chip-danger" id="btnRemoveReceipt">Gỡ ảnh</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="submit" class="btn-primary" id="btnSaveTx">Lưu lại</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 3: PHONG CÁCH TRANG TRÍ -->
+  <div class="modal-backdrop" id="themeModal" aria-hidden="true">
+    <div class="modal-sheet" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h3>Phong cách trang trí</h3>
+        <button class="icon-btn" id="btnCloseThemeModal" aria-label="Đóng">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="theme-grid" id="themeGrid">
+        <button type="button" class="theme-card" data-theme-pick="medical">
+          <div class="swatches"><span style="background:#0d9488"></span><span style="background:#f0fdfa"></span></div>
+          <strong>Y tế Tối giản</strong>
+          <small>Xanh ngọc dịu mắt</small>
+        </button>
+        <button type="button" class="theme-card" data-theme-pick="fintech">
+          <div class="swatches"><span style="background:#4f46e5"></span><span style="background:#eef2ff"></span></div>
+          <strong>Tài chính Hiện đại</strong>
+          <small>Xanh chàm sắc nét</small>
+        </button>
+        <button type="button" class="theme-card" data-theme-pick="glass">
+          <div class="swatches"><span style="background:#0284c7"></span><span style="background:#e0f2fe"></span></div>
+          <strong>Kính mờ Nhẹ nhàng</strong>
+          <small>Nền chuyển sắc mềm</small>
+        </button>
+        <button type="button" class="theme-card" data-theme-pick="ledger">
+          <div class="swatches"><span style="background:#15803d"></span><span style="background:#faf7f2"></span></div>
+          <strong>Sổ Kế toán</strong>
+          <small>Giấy kem ấm cổ điển</small>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 4: GIAO DIỆN THẺ TỔNG QUỸ -->
+  <div class="modal-backdrop" id="cardThemeModal" aria-hidden="true">
+    <div class="modal-sheet" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h3>Giao diện thẻ Tổng quỹ</h3>
+        <button class="icon-btn" id="btnCloseCardThemeModal" aria-label="Đóng">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="card-theme-grid" id="cardThemeGrid"></div>
+    </div>
+  </div>
+
+  <!-- MODAL 5: TÙY CHỈNH HẠNG MỤC & MỨC TIỀN GỢI Ý -->
+  <div class="modal-backdrop" id="presetsModal" aria-hidden="true">
+    <div class="modal-sheet" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h3>Hạng mục & Mức tiền gợi ý</h3>
+        <button class="icon-btn" id="btnClosePresetsModal" aria-label="Đóng">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="preset-section">
+        <label class="preset-label">Mức tiền gợi ý (VNĐ)</label>
+        <div class="inline-add-row">
+          <input type="text" id="newPresetAmount" inputmode="numeric" placeholder="VD: 150.000" autocomplete="off" />
+          <button type="button" class="btn-add-mini" id="btnAddPresetAmount">Thêm</button>
+        </div>
+        <div class="chip-wrap" id="manageAmountChips"></div>
+      </div>
+
+      <div class="preset-section">
+        <div class="preset-cat-head">
+          <label class="preset-label">Hạng mục gợi ý</label>
+          <div class="mini-seg" id="presetCatTypeToggle">
+            <button type="button" class="active" data-ptype="income">Thu</button>
+            <button type="button" data-ptype="expense">Chi</button>
+          </div>
+        </div>
+        <div class="inline-add-row">
+          <input type="text" id="newPresetCat" placeholder="Nhập tên hạng mục mới..." maxlength="40" />
+          <button type="button" class="btn-add-mini" id="btnAddPresetCat">Thêm</button>
+        </div>
+        <div class="chip-wrap" id="manageCategoryChips"></div>
+      </div>
+
+      <div class="preset-foot">
+        <button type="button" class="link-muted" id="btnResetPresets">Khôi phục mặc định</button>
+        <span class="sync-note">Tự động đồng bộ Firebase</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 6: KHO ẢNH HÓA ĐƠN THEO THÁNG -->
+  <div class="modal-backdrop" id="galleryModal" aria-hidden="true">
+    <div class="modal-sheet modal-tall" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h3>Kho ảnh hóa đơn</h3>
+        <button class="icon-btn" id="btnCloseGalleryModal" aria-label="Đóng">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="month-bar compact">
+        <button class="month-btn" id="btnGalleryPrev" aria-label="Tháng trước">
+          <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <span class="month-label" id="galleryMonthLabel">Tháng --/----</span>
+        <button class="month-btn" id="btnGalleryNext" aria-label="Tháng sau">
+          <svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+      </div>
+
+      <div class="gallery-grid" id="galleryGrid"></div>
+    </div>
+  </div>
+
+  <!-- MODAL 7: XUẤT ẢNH TÓM TẮT THÁNG (CHỌN THÁNG + XEM TRƯỚC) -->
+  <div class="modal-backdrop" id="imgModal" aria-hidden="true">
+    <div class="modal-sheet" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h3>Xuất ảnh tóm tắt tháng</h3>
+        <button class="icon-btn" id="btnCloseImgModal" aria-label="Đóng">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="month-bar compact">
+        <button class="month-btn" id="btnImgPrev" aria-label="Tháng trước">
+          <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <span class="month-label" id="imgMonthLabel">Tháng --/----</span>
+        <button class="month-btn" id="btnImgNext" aria-label="Tháng sau">
+          <svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+      </div>
+
+      <div class="img-preview-box">
+        <img id="summaryPreviewImg" alt="Ảnh tóm tắt quỹ tháng" />
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn-secondary" id="btnDownloadImg">Tải ảnh (.png)</button>
+        <button type="button" class="btn-primary" id="btnShareImg">Chia sẻ Zalo</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 8: BÁO CÁO DẠNG CHỮ (CHỌN THÁNG + XEM TRƯỚC + SAO CHÉP) -->
+  <div class="modal-backdrop" id="textReportModal" aria-hidden="true">
+    <div class="modal-sheet" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h3>Báo cáo dạng chữ</h3>
+        <button class="icon-btn" id="btnCloseTextModal" aria-label="Đóng">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="month-bar compact">
+        <button class="month-btn" id="btnTextPrev" aria-label="Tháng trước">
+          <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <span class="month-label" id="textMonthLabel">Tháng --/----</span>
+        <button class="month-btn" id="btnTextNext" aria-label="Tháng sau">
+          <svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+      </div>
+
+      <div class="text-preview-box">
+        <pre id="textReportPreview"></pre>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn-secondary" id="btnShareTextReport">Chia sẻ</button>
+        <button type="button" class="btn-primary" id="btnCopyTextReport">Sao chép Zalo</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 9: QUẢN LÝ PHÂN QUYỀN TÀI KHOẢN (CHỈ ADMIN) -->
+  <div class="modal-backdrop" id="usersModal" aria-hidden="true">
+    <div class="modal-sheet modal-tall" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h3>Phân quyền tài khoản</h3>
+        <button class="icon-btn" id="btnCloseUsersModal" aria-label="Đóng">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="role-legend">
+        <span><b>Admin:</b> Toàn quyền + phân quyền</span>
+        <span><b>Thủ quỹ:</b> Ghi thu chi & xuất báo cáo</span>
+        <span><b>Thành viên:</b> Chỉ xem sổ quỹ</span>
+      </div>
+      <div class="users-list" id="usersList"></div>
+    </div>
+  </div>
+  <!-- MODAL CẬP NHẬT HỒ SƠ CÁ NHÂN (HỌ TÊN & AVATAR) -->
+  <div class="modal-backdrop" id="profileModal" aria-hidden="true">
+    <div class="modal-sheet" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h3>Hồ sơ cá nhân</h3>
+        <button class="icon-btn" id="btnCloseProfileModal" aria-label="Đóng">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <form id="profileForm">
+        <div class="profile-avatar-editor">
+          <div class="profile-avatar-lg" id="profileAvatarPreview">A</div>
+          <input type="file" id="avatarFileInput" accept="image/*" class="hidden" />
+          <div class="profile-avatar-btns">
+            <button type="button" class="chip active" id="btnPickAvatar">Chọn ảnh đại diện</button>
+            <button type="button" class="chip chip-danger hidden" id="btnRemoveAvatar">Gỡ ảnh</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="profileDisplayName">Họ và tên</label>
+          <input type="text" id="profileDisplayName" placeholder="VD: Phạm Quang Trung" required maxlength="60" />
+        </div>
+
+        <div class="modal-actions">
+          <button type="submit" class="btn-primary" id="btnSaveProfile">Lưu thay đổi</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  <!-- MODAL 10: XÁC NHẬN XÓA -->
+  <div class="modal-backdrop modal-confirm-layer" id="confirmModal" aria-hidden="true">
+    <div class="confirm-dialog" role="alertdialog" aria-modal="true">
+      <h3>Xóa giao dịch này?</h3>
+      <p id="confirmDesc">Thao tác không thể hoàn tác.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn-secondary" id="btnCancelConfirm">Hủy</button>
+        <button type="button" class="btn-danger-solid" id="btnOkConfirm">Xóa ngay</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lightbox phóng to ảnh hóa đơn -->
+  <div class="lightbox" id="receiptLightbox" aria-hidden="true">
+    <div class="lightbox-top">
+      <div class="lightbox-meta">
+        <strong id="lightboxTitle">Ảnh hóa đơn</strong>
+        <small id="lightboxSub"></small>
+      </div>
+      <button type="button" class="lightbox-close" id="btnCloseLightbox" aria-label="Đóng">
+        <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="lightbox-body">
+      <img id="lightboxImg" alt="Ảnh hóa đơn chi tiết" />
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <!-- Logic ứng dụng -->
+  <script src="app.js"></script>
+
+  <!-- Kết nối Firebase Auth + Realtime Database v13.4.0 (tương thích file://) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+    import {
+      getDatabase, ref, push, set, update, remove, onValue, get
+    } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
+    import {
+      getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword,
+      signOut, onAuthStateChanged, updateProfile
+    } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyAj2_aISsszC3wcCX8rTaf_YlQoXLJFb6M",
+      authDomain: "quykhoa-a46e5.firebaseapp.com",
+      databaseURL: "https://quykhoa-a46e5-default-rtdb.asia-southeast1.firebasedatabase.app/",
+      projectId: "quykhoa-a46e5",
+      storageBucket: "quykhoa-a46e5.firebasestorage.app",
+      messagingSenderId: "1028690185622",
+      appId: "1:1028690185622:web:687f7c616318812ca921b7"
+    };
+
+    try {
+      const app = initializeApp(firebaseConfig);
+      const db = getDatabase(app);
+      const auth = getAuth(app);
+      window.KhoaApp.init({
+        db, ref, push, set, update, remove, onValue, get,
+        auth, signInWithEmailAndPassword, createUserWithEmailAndPassword,
+        signOut, onAuthStateChanged, updateProfile
+      });
+    } catch (err) {
+      console.error("Lỗi khởi tạo Firebase:", err);
+      window.KhoaApp.showError("Không thể kết nối Firebase. Kiểm tra kết nối mạng.");
+    }
+  </script>
+<!-- Đăng ký Service Worker (tự bỏ qua nếu mở trực tiếp bằng file://) -->
+  <script>
+    if ("serviceWorker" in navigator && location.protocol !== "file:") {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch((err) => {
+          console.warn("Lỗi đăng ký Service Worker:", err);
+        });
+      });
+    }
+  </script>
+</body>
+</html>

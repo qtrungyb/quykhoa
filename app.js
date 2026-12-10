@@ -1,0 +1,2204 @@
+(function () {
+  const AUTH_DOMAIN = "quykhoa.com";
+  const DB_ACCOUNTS_PATH = "quy_khoa_kham_benh/accounts";
+  const DB_USERS_PATH = "quy_khoa_kham_benh/users";
+  const getTxPath = () => `${DB_ACCOUNTS_PATH}/${currentUser.uid}/transactions`;
+  const getPresetsPath = () => `${DB_ACCOUNTS_PATH}/${currentUser.uid}/presets`;
+
+  const ROLE_LABELS = {
+    admin: "Admin",
+    treasurer: "Thủ quỹ",
+    member: "Thành viên"
+  };
+
+  const DEFAULT_PRESETS = {
+    amounts: [50000, 100000, 200000, 500000, 1000000, 2000000],
+    income: [
+      "Đóng quỹ tháng",
+      "Tiền thưởng / Bồi dưỡng",
+      "Ủng hộ / Tài trợ",
+      "Tồn chuyển sang",
+      "Thu khác"
+    ],
+    expense: [
+      "Liên hoan / Ăn uống",
+      "Hiếu / Hỷ",
+      "Thăm hỏi / Ốm đau",
+      "Hoa quả / Lễ Tết",
+      "Nước uống / Trà bánh",
+      "Vật tư / Văn phòng",
+      "Chi khác"
+    ]
+  };
+
+  const TAB_TITLES = {
+    overview: "TỔNG QUAN",
+    income: "KHOẢN THU",
+    expense: "KHOẢN CHI",
+    more: "THÊM"
+  };
+
+  const THEME_META = {
+    medical: { name: "Y tế Tối giản", c1: "#0f766e", c2: "#0d9488" },
+    fintech: { name: "Tài chính Hiện đại", c1: "#1e1b4b", c2: "#4338ca" },
+    glass:   { name: "Kính mờ Nhẹ nhàng", c1: "#0284c7", c2: "#14b8a6" },
+    ledger:  { name: "Sổ Kế toán", c1: "#14532d", c2: "#166534" }
+  };
+
+  const CARD_THEMES = [
+    { id: "auto",     name: "Theo phong cách chung", desc: "Tự khớp màu giao diện", c1: null, c2: null },
+    { id: "emerald",  name: "Ngọc lục bảo",          desc: "Xanh ngọc sâu tươi mới", c1: "#065f46", c2: "#10b981" },
+    { id: "ocean",    name: "Đại dương sâu",         desc: "Xanh navy chuyển lam",   c1: "#0f172a", c2: "#0284c7" },
+    { id: "sunset",   name: "Hoàng hôn San hô",      desc: "Cam ấm rực rỡ",          c1: "#be123c", c2: "#f59e0b" },
+    { id: "carbon",   name: "Carbon Đen Vàng",       desc: "Tối giản sang trọng",    c1: "#0f172a", c2: "#334155" },
+    { id: "lavender", name: "Tím Oải hương",         desc: "Tím đậm ánh hồng",       c1: "#3b0764", c2: "#9333ea" },
+    { id: "ruby",     name: "Đỏ Đô Sang trọng",      desc: "Đỏ rượu nổi bật",        c1: "#7f1d1d", c2: "#e11d48" },
+    { id: "aurora",   name: "Cực quang",             desc: "Đa sắc xanh tím",        c1: "#0e7490", c2: "#7c3aed" }
+  ];
+
+  const PLUS_SVG = '<svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
+  const MINUS_SVG = '<svg viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/></svg>';
+  const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const EYE_OFF_SVG  = '<svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+  const RECEIPT_ICON_SVG = '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>';
+  const EDIT_SVG = '<svg viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>';
+  const TRASH_SVG = '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
+
+  let fb = null;
+  let allTx = [];
+  let allUsers = [];
+  let loaded = false;
+  let presets = cloneDefaultPresets();
+  let unsubs = [];
+
+  // Trạng thái tài khoản
+  let authMode = "login"; // "login" | "register"
+  let currentUser = null;
+  let currentProfile = null; // { uid, username, email, displayName, role }
+
+  const pad2 = (n) => String(n).padStart(2, "0");
+  const toIsoDate = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  const currentMonthStr = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+  };
+
+  let activeTab = "overview";
+  let selectedMonth = currentMonthStr();
+  let galleryMonth = currentMonthStr();
+  let imgReportMonth = currentMonthStr();
+  let textReportMonth = currentMonthStr();
+  let searchIn = "";
+  let searchOut = "";
+  let modalType = "income";
+  let presetManageType = "income";
+  let selectedCategory = "";
+  let currentReceiptData = "";
+  let profileAvatarDraft = "";
+  let currentDetailTx = null;
+  let pendingDeleteTx = null;
+  let hideMoney = false;
+  let isShowingBack = false;
+  let flipTimer = null;
+  let suppressClickUntil = 0;
+  let lastCanvasBlob = null;
+  let lastCanvasDataUrl = "";
+  let currentTextReport = "";
+
+  const $ = (id) => document.getElementById(id);
+
+  function cloneDefaultPresets() {
+    return {
+      amounts: [...DEFAULT_PRESETS.amounts],
+      income: [...DEFAULT_PRESETS.income],
+      expense: [...DEFAULT_PRESETS.expense]
+    };
+  }
+
+  /* ===== PHÂN QUYỀN (ROLE) ===== */
+  const getRole = () => (currentProfile && currentProfile.role) || "member";
+  const isAdmin = () => getRole() === "admin";
+  const canManage = () => ["admin", "treasurer"].includes(getRole());
+
+  /* ===== ĐỊNH DẠNG ===== */
+  const fmtMoney = (n) => new Intl.NumberFormat("vi-VN").format(Math.round(n || 0)) + " ₫";
+  const fmtSigned = (n) => (n > 0 ? "+" : n < 0 ? "-" : "") + fmtMoney(Math.abs(n));
+  const showMoney = (n) => (hideMoney ? "•••••• ₫" : fmtMoney(n));
+  const showSigned = (n) => (hideMoney ? "•••••• ₫" : fmtSigned(n));
+
+  function fmtShortAmount(n) {
+    if (n >= 1000000) {
+      const m = n / 1000000;
+      return (Number.isInteger(m) ? m : Number(m.toFixed(2))) + "tr";
+    }
+    if (n >= 1000) {
+      const k = n / 1000;
+      return (Number.isInteger(k) ? k : Number(k.toFixed(1))) + "k";
+    }
+    return n + "đ";
+  }
+
+  const fmtShortDate = (iso) => {
+    if (!iso || iso.length < 10) return "";
+    const [, m, d] = iso.split("-");
+    return `${d}/${m}`;
+  };
+
+  function fmtFullDate(iso) {
+    if (!iso || iso.length < 10) return "Không rõ";
+    const [y, m, d] = iso.split("-").map(Number);
+    const dt = new Date(y, m - 1, d);
+    const days = ["Chủ nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"];
+    return `${days[dt.getDay()]}, ${pad2(d)}/${pad2(m)}/${y}`;
+  }
+
+  function formatDayHeading(iso) {
+    if (!iso || iso.length < 10) return "Không rõ ngày";
+    const today = new Date();
+    const yesterday = new Date();
+    yesterday.setDate(today.getDate() - 1);
+
+    if (iso === toIsoDate(today)) return "Hôm nay";
+    if (iso === toIsoDate(yesterday)) return "Hôm qua";
+
+    const [y, m, d] = iso.split("-").map(Number);
+    const dt = new Date(y, m - 1, d);
+    const days = ["CN", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"];
+    return `${days[dt.getDay()]}, ${pad2(d)}/${pad2(m)}`;
+  }
+
+  function stepMonthString(ym, delta) {
+    const [y, m] = ym.split("-").map(Number);
+    const d = new Date(y, m - 1 + delta, 1);
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+  }
+  function getNameInitial(name) {
+    const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+    const lastWord = parts.length ? parts[parts.length - 1] : "A";
+    return lastWord.charAt(0).toUpperCase();
+  }
+
+  function renderAvatarEl(el, name, avatarUrl) {
+    if (!el) return;
+    if (avatarUrl) {
+      el.innerHTML = `<img src="${avatarUrl}" alt="Avatar" />`;
+    } else {
+      el.textContent = getNameInitial(name);
+    }
+  }
+  const esc = (str) =>
+    String(str || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  function parseDigits(val) {
+    return Number(String(val || "").replace(/[^\d]/g, "")) || 0;
+  }
+
+  function showToast(msg) {
+    const t = $("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => t.classList.remove("show"), 2500);
+  }
+
+  /* ===== XÁC THỰC FIREBASE AUTH (TỰ GHÉP @quykhoa.com) ===== */
+  function normalizeAuthEmail(raw) {
+    const clean = String(raw || "").trim().toLowerCase();
+    if (!clean) return "";
+    return clean.includes("@") ? clean : `${clean}@${AUTH_DOMAIN}`;
+  }
+
+  function extractShortUsername(email) {
+    const s = String(email || "").toLowerCase();
+    return s.endsWith(`@${AUTH_DOMAIN}`) ? s.slice(0, -(AUTH_DOMAIN.length + 1)) : s;
+  }
+
+  function translateAuthError(code) {
+    switch (code) {
+      case "auth/invalid-credential":
+      case "auth/wrong-password":
+      case "auth/user-not-found":
+        return "Sai tên đăng nhập hoặc mật khẩu.";
+      case "auth/email-already-in-use":
+        return "Tên đăng nhập này đã được đăng ký.";
+      case "auth/weak-password":
+        return "Mật khẩu cần tối thiểu 6 ký tự.";
+      case "auth/invalid-email":
+        return "Tên đăng nhập chứa ký tự không hợp lệ.";
+      case "auth/operation-not-allowed":
+        return "Chưa bật Email/Password trong Firebase Authentication.";
+      case "auth/network-request-failed":
+        return "Lỗi kết nối mạng. Vui lòng thử lại.";
+      case "auth/too-many-requests":
+        return "Thử sai quá nhiều lần. Vui lòng đợi lát rồi thử lại.";
+      default:
+        return "Không thể xác thực tài khoản. Vui lòng thử lại.";
+    }
+  }
+
+  function setAuthMode(mode) {
+    authMode = mode;
+    const isReg = mode === "register";
+    $("authSwitchText").textContent = isReg ? "Đã có tài khoản?" : "Chưa có tài khoản?";
+    $("btnToggleAuthMode").textContent = isReg ? "Đăng nhập" : "Đăng ký";
+    $("authNameField").classList.toggle("hidden", !isReg);
+    $("authConfirmField").classList.toggle("hidden", !isReg);
+    $("authDisplayName").required = isReg;
+    $("authPasswordConfirm").required = isReg;
+    $("btnAuthSubmit").textContent = isReg ? "Tạo tài khoản" : "Đăng nhập";
+    $("authPassword").autocomplete = isReg ? "new-password" : "current-password";
+    hideAuthError();
+  }
+
+  function showAuthError(msg) {
+    $("authError").textContent = msg;
+    $("authError").classList.remove("hidden");
+  }
+
+  function hideAuthError() {
+    $("authError").classList.add("hidden");
+    $("authError").textContent = "";
+  }
+
+  async function ensureUserProfile(user, explicitName = "") {
+    const userRef = fb.ref(fb.db, `${DB_USERS_PATH}/${user.uid}`);
+    const snap = await fb.get(userRef);
+    if (snap.exists()) {
+      return { uid: user.uid, ...snap.val() };
+    }
+
+    // Kiểm tra xem đã có tài khoản Admin nào chưa -> tài khoản đầu tiên tự lên Admin
+    const allSnap = await fb.get(fb.ref(fb.db, DB_USERS_PATH));
+    const existing = allSnap.val() || {};
+    const hasAdmin = Object.values(existing).some((u) => u && u.role === "admin");
+
+    const username = extractShortUsername(user.email);
+    const displayName = (explicitName || user.displayName || username).trim();
+    const profile = {
+      username,
+      email: user.email || `${username}@${AUTH_DOMAIN}`,
+      displayName,
+      role: hasAdmin ? "treasurer" : "admin",
+      createdAt: Date.now()
+    };
+    await fb.set(userRef, profile);
+    return { uid: user.uid, ...profile };
+  }
+
+  async function handleAuthSubmit(e) {
+    e.preventDefault();
+    if (!fb) return showAuthError("Chưa kết nối được Firebase.");
+    hideAuthError();
+
+    const rawUser = $("authUsername").value.trim();
+    const password = $("authPassword").value;
+    const email = normalizeAuthEmail(rawUser);
+
+    if (!rawUser || /\s/.test(rawUser)) {
+      return showAuthError("Tên đăng nhập không được chứa khoảng trắng.");
+    }
+    if (password.length < 6) {
+      return showAuthError("Mật khẩu cần tối thiểu 6 ký tự.");
+    }
+
+    const btn = $("btnAuthSubmit");
+    btn.disabled = true;
+    btn.textContent = authMode === "register" ? "Đang tạo tài khoản..." : "Đang đăng nhập...";
+
+    try {
+      if (authMode === "register") {
+        const displayName = $("authDisplayName").value.trim();
+        const confirmPw = $("authPasswordConfirm").value;
+        if (!displayName) {
+          showAuthError("Vui lòng nhập họ và tên.");
+          return;
+        }
+        if (password !== confirmPw) {
+          showAuthError("Mật khẩu nhập lại chưa khớp.");
+          return;
+        }
+        const cred = await fb.createUserWithEmailAndPassword(fb.auth, email, password);
+        try {
+          await fb.updateProfile(cred.user, { displayName });
+        } catch {}
+        const profile = await ensureUserProfile(cred.user, displayName);
+        showToast(profile.role === "admin" ? "Đã tạo tài khoản Admin đầu tiên" : "Đăng ký thành công");
+      } else {
+        await fb.signInWithEmailAndPassword(fb.auth, email, password);
+        showToast("Đăng nhập thành công");
+      }
+      $("authPassword").value = "";
+      $("authPasswordConfirm").value = "";
+    } catch (err) {
+      console.error(err);
+      showAuthError(translateAuthError(err && err.code));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = authMode === "register" ? "Tạo tài khoản" : "Đăng nhập";
+    }
+  }
+
+  function detachDataListeners() {
+    while (unsubs.length) {
+      const fn = unsubs.pop();
+      try { fn(); } catch {}
+    }
+  }
+
+  function applyRolePermissionsUI() {
+    const role = getRole();
+    const prof = currentProfile || {};
+    const displayName = prof.displayName || prof.username || "Người dùng";
+
+    renderAvatarEl($("accountAvatar"), displayName, prof.avatar);
+    renderAvatarEl($("headerAvatar"), displayName, prof.avatar);
+    $("accountName").textContent = displayName;
+    $("accountUsername").textContent = prof.username ? `@${prof.username}` : (prof.email || "");
+
+    const badge = $("accountRoleBadge");
+    badge.textContent = ROLE_LABELS[role] || "Thành viên";
+    badge.className = `role-badge role-${role}`;
+
+    $("adminBlock").classList.toggle("hidden", !isAdmin());
+    $("btnOpenPresetsModal").classList.toggle("hidden", !canManage());
+    $("reportBlock").classList.toggle("hidden", !canManage());
+	$("btnHeroImg").classList.toggle("hidden", !canManage());
+    $("btnHeroText").classList.toggle("hidden", !canManage());
+    updateFabForTab();
+  }
+
+  async function onSignedIn(user) {
+    $("authSplash").classList.add("hidden");
+	currentUser = user;
+    $("authScreen").classList.add("hidden");
+    $("appRoot").classList.remove("hidden");
+
+    try {
+      currentProfile = await ensureUserProfile(user);
+    } catch (err) {
+      console.error(err);
+      currentProfile = {
+        uid: user.uid,
+        username: extractShortUsername(user.email),
+        email: user.email,
+        displayName: user.displayName || extractShortUsername(user.email),
+        role: "member"
+      };
+    }
+
+    applyRolePermissionsUI();
+    detachDataListeners();
+	allTx = [];
+    presets = cloneDefaultPresets();
+    loaded = false;
+    // Lắng nghe quyền của chính mình (cập nhật realtime nếu Admin đổi quyền)
+    unsubs.push(
+      fb.onValue(fb.ref(fb.db, `${DB_USERS_PATH}/${user.uid}`), (snap) => {
+        if (snap.exists()) {
+          currentProfile = { uid: user.uid, ...snap.val() };
+          applyRolePermissionsUI();
+          render();
+        }
+      })
+    );
+
+    // Lắng nghe danh sách toàn bộ tài khoản (phục vụ Admin phân quyền)
+    unsubs.push(
+      fb.onValue(fb.ref(fb.db, DB_USERS_PATH), (snap) => {
+        const raw = snap.val() || {};
+        allUsers = Object.entries(raw)
+          .map(([uid, val]) => ({ uid, ...val }))
+          .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+        $("usersCountMeta").textContent = `${allUsers.length} tài khoản đã đăng ký`;
+        if ($("usersModal").classList.contains("open")) renderUsersList();
+      })
+    );
+
+    // Lắng nghe giao dịch
+    unsubs.push(
+      fb.onValue(
+        fb.ref(fb.db, getTxPath()),
+        (snap) => {
+          const raw = snap.val() || {};
+          allTx = Object.entries(raw).map(([id, val]) => ({ id, ...val }));
+          loaded = true;
+          render();
+        },
+        (err) => {
+          console.error(err);
+          showToast("Mất kết nối dữ liệu Firebase");
+        }
+      )
+    );
+
+    // Lắng nghe gợi ý hạng mục & mức tiền
+    unsubs.push(
+      fb.onValue(fb.ref(fb.db, getPresetsPath()), (snap) => {
+        presets = normalizePresets(snap.val());
+        renderFormPresets();
+        if ($("presetsModal").classList.contains("open")) renderManagePresets();
+        render();
+      })
+    );
+  }
+
+  function onSignedOut() {
+    detachDataListeners();
+    currentUser = null;
+    currentProfile = null;
+    allTx = [];
+    allUsers = [];
+    loaded = false;
+    closeAllModals();
+    $("appRoot").classList.add("hidden");
+    $("authSplash").classList.add("hidden");
+	$("authScreen").classList.remove("hidden");
+  }
+  function closeAvatarMenu() {
+    const dd = $("avatarDropdown");
+    const btn = $("headerAvatar");
+    if (!dd || !btn) return;
+    dd.classList.remove("open");
+    dd.setAttribute("aria-hidden", "true");
+    btn.setAttribute("aria-expanded", "false");
+  }
+
+  function toggleAvatarMenu() {
+    const dd = $("avatarDropdown");
+    const btn = $("headerAvatar");
+    if (!dd || !btn) return;
+    const isOpen = dd.classList.toggle("open");
+    dd.setAttribute("aria-hidden", String(!isOpen));
+    btn.setAttribute("aria-expanded", String(isOpen));
+  }
+  function closeAllModals() {
+    document.querySelectorAll(".modal-backdrop.open").forEach((m) => {
+      m.classList.remove("open");
+      m.setAttribute("aria-hidden", "true");
+    });
+	closeAvatarMenu();
+    closeLightbox();
+  }
+
+  /* ===== QUẢN LÝ PHÂN QUYỀN TÀI KHOẢN (ADMIN) ===== */
+  function renderUsersList() {
+    if (!allUsers.length) {
+      $("usersList").innerHTML = '<div class="empty-state">Chưa có tài khoản nào</div>';
+      return;
+    }
+
+    const adminCount = allUsers.filter((u) => u.role === "admin").length;
+
+    $("usersList").innerHTML = allUsers
+      .map((u) => {
+        const isSelf = currentUser && u.uid === currentUser.uid;
+        const lockSelfDemote = isSelf && u.role === "admin" && adminCount <= 1;
+        return `
+          <div class="user-row">
+            <div class="user-row-info">
+              <strong>${esc(u.displayName || u.username)}${isSelf ? " (Bạn)" : ""}</strong>
+              <small>${esc(u.username || extractShortUsername(u.email))} · ${esc(ROLE_LABELS[u.role] || "Thành viên")}</small>
+            </div>
+            <select class="role-select" data-user-role="${esc(u.uid)}" ${lockSelfDemote ? "disabled title='Cần ít nhất 1 Admin'" : ""}>
+              <option value="admin" ${u.role === "admin" ? "selected" : ""}>Admin</option>
+              <option value="treasurer" ${u.role === "treasurer" ? "selected" : ""}>Thủ quỹ</option>
+              <option value="member" ${u.role === "member" ? "selected" : ""}>Thành viên</option>
+            </select>
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  async function updateUserRole(uid, newRole) {
+    if (!isAdmin() || !fb) return;
+    if (!["admin", "treasurer", "member"].includes(newRole)) return;
+
+    const adminCount = allUsers.filter((u) => u.role === "admin").length;
+    const target = allUsers.find((u) => u.uid === uid);
+    if (target && target.role === "admin" && newRole !== "admin" && adminCount <= 1) {
+      showToast("Phải giữ lại ít nhất 1 Admin");
+      renderUsersList();
+      return;
+    }
+
+    try {
+      await fb.update(fb.ref(fb.db, `${DB_USERS_PATH}/${uid}`), { role: newRole });
+      showToast(`Đã đổi quyền thành ${ROLE_LABELS[newRole]}`);
+    } catch (err) {
+      console.error(err);
+      showToast("Không thể cập nhật quyền");
+    }
+  }
+
+  /* ===== GIAO DIỆN, CHỦ ĐỀ THẺ, DARK MODE & ẨN SỐ TIỀN ===== */
+  function loadPrefs() {
+    applyTheme(localStorage.getItem("qk_theme") || "medical", false);
+    applyCardTheme(localStorage.getItem("qk_card_theme") || "auto", false);
+    applyMode(localStorage.getItem("qk_mode") || "light", false);
+    hideMoney = localStorage.getItem("qk_hide") === "1";
+    $("btnToggleEye").innerHTML = hideMoney ? EYE_OFF_SVG : EYE_OPEN_SVG;
+  }
+
+  function applyTheme(theme, save = true) {
+    const valid = THEME_META[theme] ? theme : "medical";
+    document.documentElement.setAttribute("data-theme", valid);
+    if (save) localStorage.setItem("qk_theme", valid);
+    $("currentThemeName").textContent = THEME_META[valid].name;
+    document.querySelectorAll("[data-theme-pick]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.themePick === valid);
+    });
+    renderCardThemeGrid();
+  }
+
+  function applyCardTheme(cardId, save = true) {
+    const found = CARD_THEMES.find((c) => c.id === cardId) || CARD_THEMES[0];
+    document.documentElement.setAttribute("data-card", found.id);
+    if (save) localStorage.setItem("qk_card_theme", found.id);
+    $("currentCardThemeName").textContent = found.name;
+    renderCardThemeGrid();
+  }
+
+  function getActiveCardGradientColors() {
+    const cardId = document.documentElement.getAttribute("data-card") || "auto";
+    const found = CARD_THEMES.find((c) => c.id === cardId);
+    if (found && found.c1 && found.c2) return { c1: found.c1, c2: found.c2 };
+    const theme = document.documentElement.getAttribute("data-theme") || "medical";
+    const pal = THEME_META[theme] || THEME_META.medical;
+    return { c1: pal.c1, c2: pal.c2 };
+  }
+
+  function renderCardThemeGrid() {
+    const curCard = document.documentElement.getAttribute("data-card") || "auto";
+    const curAppTheme = THEME_META[document.documentElement.getAttribute("data-theme") || "medical"] || THEME_META.medical;
+    $("cardThemeGrid").innerHTML = CARD_THEMES.map((c) => {
+      const c1 = c.c1 || curAppTheme.c1;
+      const c2 = c.c2 || curAppTheme.c2;
+      return `
+        <button type="button" class="card-pick ${curCard === c.id ? "active" : ""}" data-card-pick="${c.id}">
+          <div class="card-swatch" style="background:linear-gradient(135deg, ${c1}, ${c2})">
+            <span>QUỸ KHOA</span>
+            <div class="card-swatch-line"></div>
+          </div>
+          <strong>${esc(c.name)}</strong>
+          <small>${esc(c.desc)}</small>
+        </button>
+      `;
+    }).join("");
+  }
+
+  function applyMode(mode, save = true) {
+    document.documentElement.setAttribute("data-mode", mode);
+    if (save) localStorage.setItem("qk_mode", mode);
+    $("darkToggle").checked = mode === "dark";
+    const metaTheme = $("metaThemeColor");
+    if (metaTheme) metaTheme.setAttribute("content", mode === "dark" ? "#0b1115" : "#f4f7f7");
+  }
+
+  function setHideMoney(val) {
+    hideMoney = Boolean(val);
+    localStorage.setItem("qk_hide", hideMoney ? "1" : "0");
+    $("btnToggleEye").innerHTML = hideMoney ? EYE_OFF_SVG : EYE_OPEN_SVG;
+    render();
+  }
+
+  /* ===== LẬT THẺ SẮC NÉT ===== */
+  function flipHeroCard(toBack) {
+    if (toBack === isShowingBack) return;
+    const scene = $("heroScene");
+    const flipper = $("heroFlipper");
+    clearTimeout(flipTimer);
+
+    if (toBack) {
+      scene.classList.remove("show-back");
+      flipper.classList.add("no-anim");
+      flipper.classList.remove("flipped");
+      scene.classList.add("is-flipping");
+      void flipper.offsetWidth;
+
+      flipper.classList.remove("no-anim");
+      flipper.classList.add("flipped");
+      isShowingBack = true;
+
+      flipTimer = setTimeout(() => {
+        scene.classList.add("show-back");
+        scene.classList.remove("is-flipping");
+        flipper.classList.remove("flipped");
+      }, 470);
+    } else {
+      flipper.classList.add("no-anim", "flipped");
+      scene.classList.remove("show-back");
+      scene.classList.add("is-flipping");
+      void flipper.offsetWidth;
+
+      flipper.classList.remove("no-anim", "flipped");
+      isShowingBack = false;
+
+      flipTimer = setTimeout(() => {
+        scene.classList.remove("is-flipping");
+      }, 470);
+    }
+  }
+
+  /* ===== CHUYỂN TAB, TIÊU ĐỀ VIẾT HOA & FAB ===== */
+  function updateFabForTab() {
+    const fab = $("fabAdd");
+    fab.classList.remove("hidden", "fab-in", "fab-out");
+    if (activeTab === "more" || !canManage()) {
+      fab.classList.add("hidden");
+    } else if (activeTab === "expense") {
+      fab.classList.add("fab-out");
+      fab.innerHTML = MINUS_SVG;
+      fab.setAttribute("aria-label", "Thêm khoản chi");
+      fab.title = "Thêm khoản chi";
+    } else if (activeTab === "income") {
+      fab.classList.add("fab-in");
+      fab.innerHTML = PLUS_SVG;
+      fab.setAttribute("aria-label", "Thêm khoản thu");
+      fab.title = "Thêm khoản thu";
+    } else {
+      fab.innerHTML = PLUS_SVG;
+      fab.setAttribute("aria-label", "Thêm giao dịch");
+      fab.title = "Thêm giao dịch";
+    }
+  }
+
+  function switchTab(tab) {
+    activeTab = tab;
+    closeAllSwipes();
+	showDock();
+	closeAvatarMenu();
+    document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+    document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+    $(`tab-${tab}`).classList.add("active");
+
+    $("pageTitle").textContent = TAB_TITLES[tab] || "TỔNG QUAN";
+	$("topbar").setAttribute("data-tab", tab);
+    $("monthBar").classList.toggle("hidden", tab === "more");
+	$("avatarMenuWrap").classList.toggle("hidden", tab !== "overview");
+    updateFabForTab();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function shiftMonth(delta, animateSwipe = false) {
+    selectedMonth = stepMonthString(selectedMonth, delta);
+    if (animateSwipe) {
+      const scene = $("heroScene");
+      const cls = delta > 0 ? "swipe-left" : "swipe-right";
+      scene.classList.remove("swipe-left", "swipe-right");
+      void scene.offsetWidth;
+      scene.classList.add(cls);
+    }
+    render();
+  }
+
+  /* ===== TÍNH TOÁN DỮ LIỆU ===== */
+  function getMonthData(targetMonth = selectedMonth) {
+    let opening = 0;
+    let monthIn = 0;
+    let monthOut = 0;
+    const monthList = [];
+
+    for (const tx of allTx) {
+      const m = (tx.date || "").slice(0, 7);
+      const amt = Number(tx.amount) || 0;
+      const delta = tx.type === "income" ? amt : -amt;
+
+      if (m < targetMonth) {
+        opening += delta;
+      } else if (m === targetMonth) {
+        if (tx.type === "income") monthIn += amt;
+        else monthOut += amt;
+        monthList.push(tx);
+      }
+    }
+
+    monthList.sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.createdAt || 0) - (a.createdAt || 0));
+    const net = monthIn - monthOut;
+    const closing = opening + net;
+    return { opening, monthIn, monthOut, net, closing, monthList };
+  }
+
+  function getLast6MonthsTrend() {
+    const [sy, sm] = selectedMonth.split("-").map(Number);
+    const months = [];
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(sy, sm - 1 - i, 1);
+      const key = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+      months.push({ key, label: `T${d.getMonth() + 1}`, inAmt: 0, outAmt: 0 });
+    }
+    const map = Object.fromEntries(months.map((m) => [m.key, m]));
+    for (const tx of allTx) {
+      const k = (tx.date || "").slice(0, 7);
+      if (!map[k]) continue;
+      const amt = Number(tx.amount) || 0;
+      if (tx.type === "income") map[k].inAmt += amt;
+      else map[k].outAmt += amt;
+    }
+    return months;
+  }
+
+  /* ===== RENDER GIAO DỊCH ===== */
+  function renderTxItem(tx, hideDate = false) {
+    const isIn = tx.type === "income";
+    const arrow = isIn
+      ? '<svg viewBox="0 0 24 24"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>'
+      : '<svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>';
+
+    const catTag = tx.category && tx.category !== tx.title ? tx.category : "";
+    const metaParts = hideDate ? [catTag, tx.note] : [fmtShortDate(tx.date), catTag, tx.note];
+    const meta = metaParts.filter(Boolean).join(" · ");
+
+    const receiptBtn = tx.receipt
+      ? `<button type="button" class="tx-receipt-btn" data-view-receipt="${esc(tx.id)}" title="Xem ảnh hóa đơn" aria-label="Xem ảnh hóa đơn">${RECEIPT_ICON_SVG}</button>`
+      : "";
+
+    const actionsHtml = canManage()
+      ? `<div class="tx-swipe-actions">
+           <button type="button" class="swipe-btn swipe-edit" data-swipe-edit="${esc(tx.id)}">${EDIT_SVG}<span>Sửa</span></button>
+           <button type="button" class="swipe-btn swipe-del" data-swipe-del="${esc(tx.id)}">${TRASH_SVG}<span>Xóa</span></button>
+         </div>`
+      : "";
+
+    return `
+      <div class="tx-swipe-wrap" data-swipe-id="${esc(tx.id)}">
+        ${actionsHtml}
+        <div class="tx-item" role="button" tabindex="0" data-detail-id="${esc(tx.id)}">
+          <div class="tx-ico ${isIn ? "in" : "out"}">${arrow}</div>
+          <div class="tx-body">
+            <div class="tx-title">${esc(tx.title)}</div>
+            ${meta ? `<div class="tx-meta">${esc(meta)}</div>` : ""}
+          </div>
+          <div class="tx-right">
+            ${receiptBtn}
+            <div class="tx-amt ${isIn ? "in" : "out"}">${hideMoney ? "•••••• ₫" : (isIn ? "+" : "-") + fmtMoney(tx.amount)}</div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderGroupedOverview(monthList) {
+    if (!monthList.length) {
+      return '<div class="empty-state">Chưa có giao dịch trong tháng này</div>';
+    }
+
+    const groups = new Map();
+    for (const tx of monthList) {
+      const key = tx.date || "unknown";
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(tx);
+    }
+
+    let html = "";
+    for (const [dateKey, items] of groups.entries()) {
+      const dayNet = items.reduce((sum, t) => sum + (t.type === "income" ? Number(t.amount) || 0 : -(Number(t.amount) || 0)), 0);
+      html += `
+        <div class="day-group">
+          <div class="day-header">
+            <span>${esc(formatDayHeading(dateKey))}</span>
+            <span class="day-net">${showSigned(dayNet)}</span>
+          </div>
+          ${items.map((tx) => renderTxItem(tx, true)).join("")}
+        </div>
+      `;
+    }
+    return html;
+  }
+
+  function renderMiniChart(monthList) {
+    const trend = getLast6MonthsTrend();
+    const maxVal = Math.max(1, ...trend.flatMap((m) => [m.inAmt, m.outAmt]));
+
+    $("miniChart").innerHTML = trend
+      .map((m) => {
+        const hIn = m.inAmt > 0 ? Math.max(8, Math.round((m.inAmt / maxVal) * 100)) : 3;
+        const hOut = m.outAmt > 0 ? Math.max(8, Math.round((m.outAmt / maxVal) * 100)) : 3;
+        const isCur = m.key === selectedMonth;
+        return `
+          <div class="mc-col ${isCur ? "current" : ""}">
+            <div class="mc-bars">
+              <div class="mc-bar in" style="height:${hIn}%"></div>
+              <div class="mc-bar out" style="height:${hOut}%"></div>
+            </div>
+            <span class="mc-label">${m.label}</span>
+          </div>
+        `;
+      })
+      .join("");
+
+    const expMap = {};
+    for (const tx of monthList) {
+      if (tx.type !== "expense") continue;
+      const k = tx.category || tx.title || "Chi khác";
+      expMap[k] = (expMap[k] || 0) + (Number(tx.amount) || 0);
+    }
+    const top = Object.entries(expMap).sort((a, b) => b[1] - a[1])[0];
+    $("topExpenseText").textContent = top
+      ? `Chi nhiều nhất: ${top[0]} (${showMoney(top[1])})`
+      : "Chưa có khoản chi trong tháng này";
+  }
+
+  function filterByQuery(list, query) {
+    const q = query.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (tx) =>
+        (tx.title || "").toLowerCase().includes(q) ||
+        (tx.category || "").toLowerCase().includes(q) ||
+        (tx.note || "").toLowerCase().includes(q)
+    );
+  }
+
+  function render() {
+    const [y, m] = selectedMonth.split("-");
+    $("monthLabel").textContent = `T${Number(m)}/${y}`;
+
+    if (!loaded) return;
+
+    const { opening, monthIn, monthOut, net, closing, monthList } = getMonthData();
+
+    $("heroLabel").textContent = selectedMonth === currentMonthStr() ? "Tổng quỹ" : `Tổng quỹ T${Number(m)}/${y}`;
+    $("heroBalance").textContent = showMoney(closing);
+    $("heroIncome").textContent = showMoney(monthIn);
+    $("heroExpense").textContent = showMoney(monthOut);
+    $("heroOpening").textContent = showMoney(opening);
+    $("heroNet").textContent = showSigned(net);
+
+    const ratio = monthIn > 0 ? Math.min(100, Math.round((monthOut / monthIn) * 100)) : monthOut > 0 ? 100 : 0;
+    $("ratioBarFill").style.width = `${ratio}%`;
+
+    renderMiniChart(monthList);
+
+    $("overviewCount").textContent = `${monthList.length} mục`;
+    $("overviewList").innerHTML = renderGroupedOverview(monthList);
+
+    const allIn = monthList.filter((t) => t.type === "income");
+    const filteredIn = filterByQuery(allIn, searchIn);
+    $("incomeTabCount").textContent = `${allIn.length} mục`;
+    $("incomeTabTotal").textContent = showMoney(monthIn);
+    $("incomeList").innerHTML = filteredIn.length
+      ? filteredIn.map((tx) => renderTxItem(tx, false)).join("")
+      : '<div class="empty-state">Chưa có khoản thu nào</div>';
+
+    const allOut = monthList.filter((t) => t.type === "expense");
+    const filteredOut = filterByQuery(allOut, searchOut);
+    $("expenseTabCount").textContent = `${allOut.length} mục`;
+    $("expenseTabTotal").textContent = showMoney(monthOut);
+    $("expenseList").innerHTML = filteredOut.length
+      ? filteredOut.map((tx) => renderTxItem(tx, false)).join("")
+      : '<div class="empty-state">Chưa có khoản chi nào</div>';
+
+    const totalReceipts = allTx.filter((t) => Boolean(t.receipt)).length;
+    $("gallerySummary").textContent = totalReceipts
+      ? `Hiện có ${totalReceipts} ảnh hóa đơn đã lưu`
+      : "Chưa có ảnh hóa đơn nào";
+    $("presetsSummary").textContent = `${presets.amounts.length} mức tiền · ${presets.income.length + presets.expense.length} hạng mục`;
+
+    if ($("galleryModal").classList.contains("open")) renderGallery();
+    if ($("imgModal").classList.contains("open")) renderSummaryImage(imgReportMonth);
+    if ($("textReportModal").classList.contains("open")) renderTextReport(textReportMonth);
+  }
+
+  /* ===== VUỐT SANG TRÁI TRÊN GIAO DỊCH (CLIP CHÍNH XÁC KHÔNG LỘ NỀN) ===== */
+  function closeAllSwipes(exceptWrap = null) {
+    document.querySelectorAll(".tx-swipe-wrap.swiped").forEach((el) => {
+      if (el !== exceptWrap) {
+        el.classList.remove("swiped");
+        el.style.removeProperty("--reveal");
+      }
+    });
+  }
+
+  function bindSwipeToReveal() {
+    let activeWrap = null;
+    let activeItem = null;
+    let startX = 0;
+    let startY = 0;
+    let baseOffset = 0;
+    let lastX = 0;
+    let mode = null;
+
+    document.addEventListener("touchstart", (e) => {
+      if (!canManage()) return;
+      const wrap = e.target.closest(".tx-swipe-wrap");
+      if (!wrap) {
+        if (!e.target.closest(".swipe-btn")) closeAllSwipes();
+        return;
+      }
+      if (e.target.closest(".swipe-btn")) return;
+
+      closeAllSwipes(wrap);
+      activeWrap = wrap;
+      activeItem = wrap.querySelector(".tx-item");
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      baseOffset = wrap.classList.contains("swiped") ? -132 : 0;
+      lastX = baseOffset;
+      mode = null;
+    }, { passive: true });
+
+    document.addEventListener("touchmove", (e) => {
+      if (!activeWrap || !activeItem) return;
+      const dx = e.touches[0].clientX - startX;
+      const dy = e.touches[0].clientY - startY;
+
+      if (!mode) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+          mode = "v";
+          return;
+        }
+        if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+          mode = "h";
+          activeWrap.classList.add("dragging");
+        } else {
+          return;
+        }
+      }
+      if (mode !== "h") return;
+
+      let nextX = baseOffset + dx;
+      if (nextX > 0) nextX = 0;
+      if (nextX < -140) nextX = -140;
+      lastX = nextX;
+      activeItem.style.transform = `translateX(${nextX}px)`;
+      activeWrap.style.setProperty("--reveal", `${Math.min(132, Math.max(0, Math.round(-nextX)))}px`);
+    }, { passive: true });
+
+    const finishSwipe = () => {
+      if (!activeWrap || !activeItem) return;
+      if (mode === "h") {
+        activeWrap.classList.remove("dragging");
+        activeItem.style.transform = "";
+        activeWrap.style.removeProperty("--reveal");
+        activeWrap.classList.toggle("swiped", lastX < -52);
+        suppressClickUntil = Date.now() + 260;
+      }
+      activeWrap = null;
+      activeItem = null;
+      mode = null;
+    };
+
+    document.addEventListener("touchend", finishSwipe, { passive: true });
+    document.addEventListener("touchcancel", finishSwipe, { passive: true });
+  }
+
+  /* ===== POPUP XEM CHI TIẾT GIAO DỊCH ===== */
+  function openDetailModal(tx) {
+    currentDetailTx = tx;
+    const isIn = tx.type === "income";
+
+    $("detailBadge").className = `detail-badge ${isIn ? "in" : "out"}`;
+    $("detailBadge").textContent = isIn ? "Khoản thu" : "Khoản chi";
+
+    $("detailAmount").className = `detail-amount ${isIn ? "in" : "out"}`;
+    $("detailAmount").textContent = hideMoney ? "•••••• ₫" : (isIn ? "+" : "-") + fmtMoney(tx.amount);
+    $("detailTitle").textContent = tx.title || "";
+    $("detailDate").textContent = fmtFullDate(tx.date);
+
+    $("detailCatRow").classList.toggle("hidden", !tx.category);
+    if (tx.category) $("detailCategory").textContent = tx.category;
+
+    $("detailNoteRow").classList.toggle("hidden", !tx.note);
+    if (tx.note) $("detailNote").textContent = tx.note;
+
+    $("detailAuthorRow").classList.toggle("hidden", !tx.createdByName);
+    if (tx.createdByName) $("detailAuthor").textContent = tx.createdByName;
+
+    if (tx.receipt) {
+      $("detailReceiptImg").src = tx.receipt;
+      $("detailReceiptBox").classList.remove("hidden");
+    } else {
+      $("detailReceiptImg").src = "";
+      $("detailReceiptBox").classList.add("hidden");
+    }
+
+    $("detailActions").classList.toggle("hidden", !canManage());
+
+    $("detailModal").classList.add("open");
+    $("detailModal").setAttribute("aria-hidden", "false");
+  }
+
+  function closeDetailModal() {
+    $("detailModal").classList.remove("open");
+    $("detailModal").setAttribute("aria-hidden", "true");
+    currentDetailTx = null;
+  }
+
+  /* ===== XÁC NHẬN XÓA ===== */
+  function openConfirmDelete(tx) {
+    if (!canManage()) return;
+    pendingDeleteTx = tx;
+    const sign = tx.type === "income" ? "+" : "-";
+    $("confirmDesc").textContent = `"${tx.title}" (${sign}${fmtMoney(tx.amount)}) sẽ bị xóa khỏi quỹ khoa.`;
+    $("confirmModal").classList.add("open");
+    $("confirmModal").setAttribute("aria-hidden", "false");
+  }
+
+  function closeConfirmDelete() {
+    $("confirmModal").classList.remove("open");
+    $("confirmModal").setAttribute("aria-hidden", "true");
+    pendingDeleteTx = null;
+  }
+
+  async function confirmDeleteTransaction() {
+    if (!pendingDeleteTx || !fb || !canManage()) return;
+    const id = pendingDeleteTx.id;
+    try {
+      await fb.remove(fb.ref(fb.db, `${getTxPath()}/${id}`));
+      closeConfirmDelete();
+      closeDetailModal();
+      closeModal();
+      showToast("Đã xóa giao dịch");
+    } catch (err) {
+      console.error(err);
+      showToast("Không thể xóa giao dịch");
+    }
+  }
+
+  /* ===== TÙY CHỈNH HẠNG MỤC & MỨC TIỀN GỢI Ý ===== */
+  function normalizePresets(raw) {
+    const base = cloneDefaultPresets();
+    if (!raw || typeof raw !== "object") return base;
+    const amounts = Array.isArray(raw.amounts)
+      ? [...new Set(raw.amounts.map(Number).filter((n) => n > 0))].sort((a, b) => a - b)
+      : base.amounts;
+    const income = Array.isArray(raw.income)
+      ? raw.income.map((s) => String(s || "").trim()).filter(Boolean)
+      : base.income;
+    const expense = Array.isArray(raw.expense)
+      ? raw.expense.map((s) => String(s || "").trim()).filter(Boolean)
+      : base.expense;
+    return { amounts, income, expense };
+  }
+
+  async function persistPresets() {
+    if (!fb || !canManage()) return showToast("Bạn không có quyền chỉnh sửa");
+    try {
+      await fb.set(fb.ref(fb.db, getPresetsPath()), presets);
+      renderFormPresets();
+      renderManagePresets();
+      render();
+    } catch (err) {
+      console.error(err);
+      showToast("Lỗi đồng bộ gợi ý");
+    }
+  }
+
+  function renderFormPresets() {
+    $("amountChips").innerHTML = presets.amounts
+      .map((amt) => `<button type="button" class="chip" data-amount="${amt}">${esc(fmtShortAmount(amt))}</button>`)
+      .join("");
+    syncAmountChips();
+    renderCategoryChips();
+  }
+
+  function renderManagePresets() {
+    $("manageAmountChips").innerHTML = presets.amounts.length
+      ? presets.amounts
+          .map(
+            (amt) =>
+              `<button type="button" class="chip" data-del-amt="${amt}">${esc(fmtShortAmount(amt))}<span class="chip-x">×</span></button>`
+          )
+          .join("")
+      : '<small style="color:var(--muted)">Chưa có mức tiền nào</small>';
+
+    const list = presets[presetManageType] || [];
+    $("manageCategoryChips").innerHTML = list.length
+      ? list
+          .map(
+            (cat, idx) =>
+              `<button type="button" class="chip" data-del-cat="${idx}">${esc(cat)}<span class="chip-x">×</span></button>`
+          )
+          .join("")
+      : '<small style="color:var(--muted)">Chưa có hạng mục nào</small>';
+  }
+
+  /* ===== KHO ẢNH HÓA ĐƠN THEO THÁNG ===== */
+  function openGalleryModal() {
+    galleryMonth = selectedMonth;
+    renderGallery();
+    $("galleryModal").classList.add("open");
+    $("galleryModal").setAttribute("aria-hidden", "false");
+  }
+
+  function closeGalleryModal() {
+    $("galleryModal").classList.remove("open");
+    $("galleryModal").setAttribute("aria-hidden", "true");
+  }
+
+  function renderGallery() {
+    const [y, m] = galleryMonth.split("-");
+    $("galleryMonthLabel").textContent = `Tháng ${Number(m)}/${y}`;
+
+    const items = allTx
+      .filter((t) => t.receipt && (t.date || "").slice(0, 7) === galleryMonth)
+      .sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.createdAt || 0) - (a.createdAt || 0));
+
+    if (!items.length) {
+      $("galleryGrid").innerHTML = '<div class="empty-state" style="grid-column:1/-1">Không có ảnh hóa đơn trong tháng này</div>';
+      return;
+    }
+
+    $("galleryGrid").innerHTML = items
+      .map((tx) => {
+        const isIn = tx.type === "income";
+        return `
+          <button type="button" class="gallery-card" data-gallery-tx="${esc(tx.id)}">
+            <img src="${tx.receipt}" alt="${esc(tx.title)}" loading="lazy" />
+            <div class="gallery-info">
+              <div class="gallery-title">${esc(tx.title)}</div>
+              <div class="gallery-sub">
+                <span>${fmtShortDate(tx.date)}</span>
+                <b class="${isIn ? "in" : "out"}">${hideMoney ? "••••" : (isIn ? "+" : "-") + fmtMoney(tx.amount)}</b>
+              </div>
+            </div>
+          </button>
+        `;
+      })
+      .join("");
+  }
+
+  /* ===== XUẤT ẢNH TÓM TẮT (CÓ CHỌN THÁNG) ===== */
+  function drawRoundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  function truncateText(ctx, text, maxWidth) {
+    if (ctx.measureText(text).width <= maxWidth) return text;
+    let s = text;
+    while (s.length > 1 && ctx.measureText(s + "…").width > maxWidth) s = s.slice(0, -1);
+    return s + "…";
+  }
+
+  function openSummaryImageModal() {
+    imgReportMonth = selectedMonth;
+    renderSummaryImage(imgReportMonth);
+    $("imgModal").classList.add("open");
+    $("imgModal").setAttribute("aria-hidden", "false");
+  }
+
+  function closeImgModal() {
+    $("imgModal").classList.remove("open");
+    $("imgModal").setAttribute("aria-hidden", "true");
+  }
+
+  function renderSummaryImage(targetMonth) {
+    const [y, m] = targetMonth.split("-");
+    $("imgMonthLabel").textContent = `Tháng ${Number(m)}/${y}`;
+
+    const { opening, monthIn, monthOut, net, closing, monthList } = getMonthData(targetMonth);
+    const pal = getActiveCardGradientColors();
+
+    const MAX_ITEMS = 12;
+    const shown = monthList.slice(0, MAX_ITEMS);
+    const extraCount = Math.max(0, monthList.length - MAX_ITEMS);
+
+    const W = 440;
+    const rowH = 44;
+    const listAreaH = shown.length ? shown.length * rowH + (extraCount ? 30 : 0) : 56;
+    const H = 290 + listAreaH + 46;
+    const scale = 2;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = W * scale;
+    canvas.height = H * scale;
+    const ctx = canvas.getContext("2d");
+    ctx.scale(scale, scale);
+
+    ctx.fillStyle = "#f4f7f7";
+    ctx.fillRect(0, 0, W, H);
+
+    const grad = ctx.createLinearGradient(20, 20, W - 20, 220);
+    grad.addColorStop(0, pal.c1);
+    grad.addColorStop(1, pal.c2);
+    drawRoundRect(ctx, 20, 20, W - 40, 212, 22);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    ctx.fillStyle = "rgba(255,255,255,0.88)";
+    ctx.font = "600 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    ctx.fillText("QUỸ KHOA KHÁM BỆNH", 40, 48);
+    ctx.textAlign = "right";
+    ctx.fillText(`Tháng ${Number(m)}/${y}`, W - 40, 48);
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = "rgba(255,255,255,0.8)";
+    ctx.font = "500 12.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    ctx.fillText("TỔNG QUỸ CUỐI KỲ", 40, 78);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "700 30px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    ctx.fillText(fmtMoney(closing), 40, 114);
+
+    drawRoundRect(ctx, 40, 130, W - 80, 56, 14);
+    ctx.fillStyle = "rgba(255,255,255,0.14)";
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.22)";
+    ctx.fillRect(W / 2, 142, 1, 32);
+
+    ctx.fillStyle = "#86efac";
+    ctx.font = "600 11.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    ctx.fillText("● TỔNG THU", 54, 150);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "700 15.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    ctx.fillText("+" + fmtMoney(monthIn), 54, 173);
+
+    ctx.fillStyle = "#fda4af";
+    ctx.font = "600 11.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    ctx.fillText("● TỔNG CHI", W / 2 + 16, 150);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "700 15.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    ctx.fillText("-" + fmtMoney(monthOut), W / 2 + 16, 173);
+
+    ctx.fillStyle = "rgba(255,255,255,0.88)";
+    ctx.font = "500 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    ctx.fillText(`Đầu kỳ: ${fmtMoney(opening)}`, 40, 212);
+    ctx.textAlign = "right";
+    ctx.fillText(`Tháng này: ${fmtSigned(net)}`, W - 40, 212);
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#64748b";
+    ctx.font = "700 12.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    ctx.fillText(`CHI TIẾT TRONG THÁNG (${monthList.length} MỤC)`, 24, 260);
+
+    drawRoundRect(ctx, 20, 272, W - 40, listAreaH + 10, 18);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+
+    if (!shown.length) {
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "500 13.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("Chưa có giao dịch phát sinh trong tháng", W / 2, 308);
+    } else {
+      shown.forEach((tx, idx) => {
+        const yTop = 278 + idx * rowH;
+        const isIn = tx.type === "income";
+
+        if (idx > 0) {
+          ctx.fillStyle = "#f1f5f9";
+          ctx.fillRect(36, yTop, W - 72, 1);
+        }
+
+        ctx.beginPath();
+        ctx.arc(42, yTop + 22, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = isIn ? "#16a34a" : "#e11d48";
+        ctx.fill();
+
+        const amtText = (isIn ? "+" : "-") + fmtMoney(tx.amount);
+        ctx.textAlign = "right";
+        ctx.fillStyle = isIn ? "#16a34a" : "#e11d48";
+        ctx.font = "700 13.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+        ctx.fillText(amtText, W - 36, yTop + 26);
+
+        const amtW = ctx.measureText(amtText).width;
+        const maxTitleW = W - 108 - amtW;
+
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#0f172a";
+        ctx.font = "600 13.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+        ctx.fillText(truncateText(ctx, tx.title || "", maxTitleW), 56, yTop + 19);
+
+        ctx.fillStyle = "#64748b";
+        ctx.font = "400 11.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+        const sub = [fmtShortDate(tx.date), tx.note].filter(Boolean).join(" · ");
+        ctx.fillText(truncateText(ctx, sub, maxTitleW), 56, yTop + 35);
+      });
+
+      if (extraCount > 0) {
+        ctx.textAlign = "center";
+        ctx.fillStyle = "#64748b";
+        ctx.font = "600 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+        ctx.fillText(`... và ${extraCount} giao dịch khác`, W / 2, 278 + shown.length * rowH + 18);
+      }
+    }
+
+    const nowDt = new Date();
+    const stamp = `Cập nhật ${pad2(nowDt.getHours())}:${pad2(nowDt.getMinutes())} · ${pad2(nowDt.getDate())}/${pad2(nowDt.getMonth() + 1)}/${nowDt.getFullYear()}`;
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "500 11.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    ctx.fillText(stamp, W / 2, H - 16);
+
+    lastCanvasDataUrl = canvas.toDataURL("image/png");
+    $("summaryPreviewImg").src = lastCanvasDataUrl;
+    canvas.toBlob((blob) => { lastCanvasBlob = blob; }, "image/png");
+  }
+
+  function downloadSummaryImage() {
+    if (!lastCanvasDataUrl) return;
+    const a = document.createElement("a");
+    a.href = lastCanvasDataUrl;
+    a.download = `quy-khoa-kham-benh-${imgReportMonth}.png`;
+    a.click();
+    showToast("Đã tải ảnh tóm tắt");
+  }
+
+  async function shareSummaryImage() {
+    if (!lastCanvasBlob) return downloadSummaryImage();
+    const file = new File([lastCanvasBlob], `quy-khoa-${imgReportMonth}.png`, { type: "image/png" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ title: `Quỹ Khoa Khám Bệnh ${imgReportMonth}`, files: [file] });
+        return;
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+      }
+    }
+    downloadSummaryImage();
+    showToast("Đã tải ảnh về máy để gửi Zalo");
+  }
+
+  /* ===== BÁO CÁO DẠNG CHỮ (CHỌN THÁNG + XEM TRƯỚC + SAO CHÉP) ===== */
+  function buildZaloTextReport(targetMonth) {
+    const [y, m] = targetMonth.split("-");
+    const { opening, monthIn, monthOut, net, closing, monthList } = getMonthData(targetMonth);
+    const ins = monthList.filter((t) => t.type === "income");
+    const outs = monthList.filter((t) => t.type === "expense");
+
+    const lines = [
+      `📊 QUỸ KHOA KHÁM BỆNH - THÁNG ${Number(m)}/${y}`,
+      `• Tồn đầu kỳ: ${fmtMoney(opening)}`,
+      `• Tổng thu: +${fmtMoney(monthIn)}`,
+      `• Tổng chi: -${fmtMoney(monthOut)}`,
+      `• Chênh lệch: ${fmtSigned(net)}`,
+      `👉 TỔNG QUỸ: ${fmtMoney(closing)}`
+    ];
+
+    if (ins.length) {
+      lines.push("", "🟢 KHOẢN THU:");
+      ins.forEach((t, i) => lines.push(`${i + 1}. ${fmtShortDate(t.date)} - ${t.title}: +${fmtMoney(t.amount)}${t.note ? ` (${t.note})` : ""}`));
+    }
+    if (outs.length) {
+      lines.push("", "🔴 KHOẢN CHI:");
+      outs.forEach((t, i) => lines.push(`${i + 1}. ${fmtShortDate(t.date)} - ${t.title}: -${fmtMoney(t.amount)}${t.note ? ` (${t.note})` : ""}`));
+    }
+    if (!ins.length && !outs.length) {
+      lines.push("", "(Chưa có giao dịch phát sinh trong tháng này)");
+    }
+    return lines.join("\n");
+  }
+
+  function openTextReportModal() {
+    textReportMonth = selectedMonth;
+    renderTextReport(textReportMonth);
+    $("textReportModal").classList.add("open");
+    $("textReportModal").setAttribute("aria-hidden", "false");
+  }
+
+  function closeTextReportModal() {
+    $("textReportModal").classList.remove("open");
+    $("textReportModal").setAttribute("aria-hidden", "true");
+  }
+
+  function renderTextReport(targetMonth) {
+    const [y, m] = targetMonth.split("-");
+    $("textMonthLabel").textContent = `Tháng ${Number(m)}/${y}`;
+    currentTextReport = buildZaloTextReport(targetMonth);
+    $("textReportPreview").textContent = currentTextReport;
+  }
+
+  function copyTextSafe(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(
+        () => showToast("Đã sao chép báo cáo Zalo"),
+        () => fallbackCopy(text)
+      );
+    } else {
+      fallbackCopy(text);
+    }
+  }
+
+  function fallbackCopy(text) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand("copy");
+      showToast("Đã sao chép báo cáo Zalo");
+    } catch {
+      showToast("Không thể tự sao chép");
+    }
+    document.body.removeChild(ta);
+  }
+
+  async function shareTextReport() {
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: `Quỹ Khoa Khám Bệnh ${textReportMonth}`,
+          text: currentTextReport
+        });
+        return;
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+      }
+    }
+    copyTextSafe(currentTextReport);
+  }
+
+  /* ===== XỬ LÝ ẢNH HÓA ĐƠN & LIGHTBOX ===== */
+  function compressReceiptImage(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const MAX_DIM = 900;
+        let { width, height } = img;
+        if (width > MAX_DIM || height > MAX_DIM) {
+          if (width >= height) {
+            height = Math.round((height * MAX_DIM) / width);
+            width = MAX_DIM;
+          } else {
+            width = Math.round((width * MAX_DIM) / height);
+            height = MAX_DIM;
+          }
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", 0.68));
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error("Không đọc được ảnh"));
+      };
+      img.src = url;
+    });
+  }
+
+  function updateReceiptFormUI() {
+    if (currentReceiptData) {
+      $("receiptPreviewThumb").src = currentReceiptData;
+      $("receiptPreviewWrap").classList.remove("hidden");
+      $("btnPickReceipt").classList.add("hidden");
+    } else {
+      $("receiptPreviewThumb").src = "";
+      $("receiptPreviewWrap").classList.add("hidden");
+      $("btnPickReceipt").classList.remove("hidden");
+    }
+  }
+
+  function openLightbox(src, title = "Ảnh hóa đơn", sub = "") {
+    if (!src) return;
+    $("lightboxTitle").textContent = title;
+    $("lightboxSub").textContent = sub;
+    $("lightboxImg").src = src;
+    $("receiptLightbox").classList.add("open");
+    $("receiptLightbox").setAttribute("aria-hidden", "false");
+  }
+
+  function closeLightbox() {
+    $("receiptLightbox").classList.remove("open");
+    $("receiptLightbox").setAttribute("aria-hidden", "true");
+  }
+  /* ===== CẬP NHẬT HỌ TÊN & ẢNH ĐẠI DIỆN AVATAR ===== */
+  function compressAvatarImage(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const SIZE = 240;
+        const side = Math.min(img.width, img.height);
+        const sx = (img.width - side) / 2;
+        const sy = (img.height - side) / 2;
+
+        const canvas = document.createElement("canvas");
+        canvas.width = SIZE;
+        canvas.height = SIZE;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, SIZE, SIZE);
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, SIZE, SIZE);
+        resolve(canvas.toDataURL("image/jpeg", 0.78));
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error("Không đọc được ảnh"));
+      };
+      img.src = url;
+    });
+  }
+
+  function refreshProfileAvatarPreview() {
+    const name = $("profileDisplayName").value.trim() || (currentProfile && currentProfile.username) || "A";
+    renderAvatarEl($("profileAvatarPreview"), name, profileAvatarDraft);
+    $("btnRemoveAvatar").classList.toggle("hidden", !profileAvatarDraft);
+  }
+
+  function openProfileModal() {
+    if (!currentProfile) return;
+    $("avatarFileInput").value = "";
+    $("profileDisplayName").value = currentProfile.displayName || currentProfile.username || "";
+    profileAvatarDraft = currentProfile.avatar || "";
+    refreshProfileAvatarPreview();
+    $("profileModal").classList.add("open");
+    $("profileModal").setAttribute("aria-hidden", "false");
+  }
+
+  function closeProfileModal() {
+    $("profileModal").classList.remove("open");
+    $("profileModal").setAttribute("aria-hidden", "true");
+  }
+
+  async function saveProfile(e) {
+    e.preventDefault();
+    if (!fb || !currentUser) return;
+    const displayName = $("profileDisplayName").value.trim();
+    if (!displayName) return showToast("Vui lòng nhập họ và tên");
+
+    const btn = $("btnSaveProfile");
+    btn.disabled = true;
+    btn.textContent = "Đang lưu...";
+    try {
+      await fb.update(fb.ref(fb.db, `${DB_USERS_PATH}/${currentUser.uid}`), {
+        displayName,
+        avatar: profileAvatarDraft || null
+      });
+      try {
+        await fb.updateProfile(currentUser, { displayName });
+      } catch {}
+      closeProfileModal();
+      showToast("Đã cập nhật hồ sơ");
+    } catch (err) {
+      console.error(err);
+      showToast("Lỗi khi lưu hồ sơ");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Lưu thay đổi";
+    }
+  }
+  /* ===== MODAL THÊM / SỬA GIAO DỊCH ===== */
+  function syncAmountChips() {
+    const current = parseDigits($("txAmount").value);
+    $("amountChips").querySelectorAll(".chip").forEach((btn) => {
+      btn.classList.toggle("active", Number(btn.dataset.amount) === current);
+    });
+  }
+
+  function renderCategoryChips() {
+    const list = presets[modalType] || [];
+    $("categoryChips").innerHTML = list
+      .map(
+        (cat) =>
+          `<button type="button" class="chip ${selectedCategory === cat ? "active" : ""}" data-cat="${esc(cat)}">${esc(cat)}</button>`
+      )
+      .join("");
+  }
+
+  function setModalType(type) {
+    modalType = type;
+    $("typeIn").className = "type-opt" + (type === "income" ? " active-in" : "");
+    $("typeOut").className = "type-opt" + (type === "expense" ? " active-out" : "");
+    if (!(presets[type] || []).includes(selectedCategory)) {
+      selectedCategory = "";
+    }
+    renderCategoryChips();
+  }
+
+  function defaultDateForMonth() {
+    if (selectedMonth === currentMonthStr()) return toIsoDate(new Date());
+    return `${selectedMonth}-01`;
+  }
+
+  function openModal(type = "income", editTx = null) {
+    if (!canManage()) return showToast("Tài khoản chỉ có quyền xem");
+    $("receiptFileInput").value = "";
+    renderFormPresets();
+
+    if (editTx) {
+      $("modalTitle").textContent = "Chỉnh sửa giao dịch";
+      $("txId").value = editTx.id;
+      selectedCategory = editTx.category || "";
+      setModalType(editTx.type);
+      currentReceiptData = editTx.receipt || "";
+      $("txAmount").value = new Intl.NumberFormat("vi-VN").format(editTx.amount || 0);
+      $("txTitle").value = editTx.title || "";
+      $("txDate").value = editTx.date || defaultDateForMonth();
+      $("txNote").value = editTx.note || "";
+    } else {
+      $("modalTitle").textContent = type === "income" ? "Ghi khoản thu" : "Ghi khoản chi";
+      $("txId").value = "";
+      selectedCategory = "";
+      currentReceiptData = "";
+      setModalType(type);
+      $("txAmount").value = "";
+      $("txTitle").value = "";
+      $("txDate").value = defaultDateForMonth();
+      $("txNote").value = "";
+    }
+
+    syncAmountChips();
+    updateReceiptFormUI();
+    $("txModal").classList.add("open");
+    $("txModal").setAttribute("aria-hidden", "false");
+    if (!editTx) setTimeout(() => $("txAmount").focus(), 120);
+  }
+
+  function closeModal() {
+    $("txModal").classList.remove("open");
+    $("txModal").setAttribute("aria-hidden", "true");
+  }
+
+  async function saveTransaction(e) {
+    e.preventDefault();
+    if (!fb || !canManage()) return showToast("Bạn không có quyền thực hiện");
+
+    const amount = parseDigits($("txAmount").value);
+    const title = $("txTitle").value.trim();
+    const date = $("txDate").value;
+    const note = $("txNote").value.trim();
+    const id = $("txId").value;
+
+    if (amount <= 0) return showToast("Nhập số tiền lớn hơn 0");
+    if (!title) return showToast("Vui lòng nhập nội dung");
+
+    const authorName = (currentProfile && (currentProfile.displayName || currentProfile.username)) || "";
+    const payload = {
+      type: modalType,
+      amount,
+      category: selectedCategory || "",
+      title,
+      date,
+      note,
+      receipt: currentReceiptData || null,
+      updatedAt: Date.now(),
+      updatedByUid: currentUser ? currentUser.uid : ""
+    };
+
+    try {
+      if (id) {
+        await fb.update(fb.ref(fb.db, `${getTxPath()}/${id}`), payload);
+        showToast("Đã cập nhật");
+      } else {
+        payload.createdAt = Date.now();
+        payload.createdByUid = currentUser ? currentUser.uid : "";
+        payload.createdByName = authorName;
+        const newRef = fb.push(fb.ref(fb.db, getTxPath()));
+        await fb.set(newRef, payload);
+        showToast("Đã lưu lên quỹ khoa");
+      }
+      selectedMonth = date.slice(0, 7);
+      closeModal();
+    } catch (err) {
+      console.error(err);
+      showToast("Lỗi lưu dữ liệu");
+    }
+  }
+
+  /* ===== VUỐT NGANG ĐỔI THÁNG TRÊN THẺ ===== */
+  function bindHeroSwipe() {
+    const scene = $("heroScene");
+    let startX = 0;
+    let startY = 0;
+
+    scene.addEventListener("touchstart", (e) => {
+      if (!e.touches || !e.touches.length) return;
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+    }, { passive: true });
+
+    scene.addEventListener("touchend", (e) => {
+      if (!e.changedTouches || !e.changedTouches.length) return;
+      const dx = e.changedTouches[0].clientX - startX;
+      const dy = e.changedTouches[0].clientY - startY;
+      if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+        shiftMonth(dx < 0 ? 1 : -1, true);
+      }
+    }, { passive: true });
+  }
+
+  /* ===== GẮN SỰ KIỆN ===== */
+  function bindBackdropClose(modalId, closeFn) {
+    $(modalId).addEventListener("click", (e) => {
+      if (e.target === $(modalId)) closeFn();
+    });
+  }
+  /* ===== TỰ ẨN DOCK KHI CUỘN XUỐNG, HIỆN KHI CUỘN LÊN ===== */
+  let lastScrollY = 0;
+
+  function showDock() {
+    const root = $("appRoot");
+    if (root) root.classList.remove("dock-hidden");
+    lastScrollY = window.scrollY || 0;
+  }
+
+  function bindDockAutoHide() {
+    let ticking = false;
+    window.addEventListener("scroll", () => {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(() => {
+        const y = Math.max(0, window.scrollY || 0);
+        const root = $("appRoot");
+        if (root && !root.classList.contains("hidden") && !document.querySelector(".modal-backdrop.open")) {
+          const delta = y - lastScrollY;
+          if (y <= 24) {
+            root.classList.remove("dock-hidden");
+          } else if (delta > 10 && y > 72) {
+            root.classList.add("dock-hidden");
+          } else if (delta < -10) {
+            root.classList.remove("dock-hidden");
+          }
+        }
+        lastScrollY = y;
+        ticking = false;
+      });
+    }, { passive: true });
+  }
+  function bindEvents() {
+    // Đăng nhập / Đăng ký
+    $("btnToggleAuthMode").addEventListener("click", () => {
+      setAuthMode(authMode === "login" ? "register" : "login");
+    });
+    $("headerAvatar").addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleAvatarMenu();
+    });
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest("#avatarMenuWrap")) closeAvatarMenu();
+    });
+    $("authForm").addEventListener("submit", handleAuthSubmit);
+    // Bật/tắt xem mật khẩu ở màn hình đăng nhập
+    $("btnToggleAuthPw").addEventListener("click", () => {
+      const inp = $("authPassword");
+      const show = inp.type === "password";
+      inp.type = show ? "text" : "password";
+      $("btnToggleAuthPw").innerHTML = show ? EYE_OFF_SVG : EYE_OPEN_SVG;
+    });
+
+    // Hồ sơ cá nhân (Đổi họ tên & ảnh đại diện)
+    $("accountAvatar").addEventListener("click", openProfileModal);
+    $("btnCloseProfileModal").addEventListener("click", closeProfileModal);
+    bindBackdropClose("profileModal", closeProfileModal);
+    $("profileDisplayName").addEventListener("input", refreshProfileAvatarPreview);
+    $("btnPickAvatar").addEventListener("click", () => $("avatarFileInput").click());
+    $("btnRemoveAvatar").addEventListener("click", () => {
+      profileAvatarDraft = "";
+      $("avatarFileInput").value = "";
+      refreshProfileAvatarPreview();
+    });
+    $("avatarFileInput").addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        profileAvatarDraft = await compressAvatarImage(file);
+        refreshProfileAvatarPreview();
+      } catch (err) {
+        console.error(err);
+        showToast("Không đọc được file ảnh");
+      }
+    });
+    $("profileForm").addEventListener("submit", saveProfile);
+
+    // Đăng xuất (dùng chung cho tab Thêm & menu Avatar)
+    const handleLogout = async () => {
+      closeAvatarMenu();
+      if (!fb) return;
+      try {
+        await fb.signOut(fb.auth);
+        showToast("Đã đăng xuất");
+      } catch (err) {
+        console.error(err);
+        showToast("Lỗi khi đăng xuất");
+      }
+    };
+    $("btnLogout").addEventListener("click", handleLogout);
+    $("btnDropLogout").addEventListener("click", handleLogout);
+
+    // Quản lý phân quyền tài khoản (Admin)
+    $("btnOpenUsersModal").addEventListener("click", () => {
+      if (!isAdmin()) return;
+      renderUsersList();
+      $("usersModal").classList.add("open");
+      $("usersModal").setAttribute("aria-hidden", "false");
+    });
+    const closeUsersModal = () => {
+      $("usersModal").classList.remove("open");
+      $("usersModal").setAttribute("aria-hidden", "true");
+    };
+    $("btnCloseUsersModal").addEventListener("click", closeUsersModal);
+    bindBackdropClose("usersModal", closeUsersModal);
+    $("usersList").addEventListener("change", (e) => {
+      const sel = e.target.closest("[data-user-role]");
+      if (!sel) return;
+      updateUserRole(sel.dataset.userRole, sel.value);
+    });
+
+    // Thanh chọn tháng
+    $("btnPrevMonth").addEventListener("click", () => shiftMonth(-1));
+    $("btnNextMonth").addEventListener("click", () => shiftMonth(1));
+    $("monthLabel").addEventListener("click", () => {
+      selectedMonth = currentMonthStr();
+      render();
+    });
+
+    // Thẻ Tổng quỹ
+    $("btnToggleEye").addEventListener("click", () => setHideMoney(!hideMoney));
+    $("btnFlipToBack").addEventListener("click", () => flipHeroCard(true));
+    $("btnFlipToFront").addEventListener("click", () => flipHeroCard(false));
+	$("btnHeroImg").addEventListener("click", openSummaryImageModal);
+    $("btnHeroText").addEventListener("click", openTextReportModal);
+    $("btnStatIn").addEventListener("click", () => switchTab("income"));
+    $("btnStatOut").addEventListener("click", () => switchTab("expense"));
+    bindHeroSwipe();
+    bindSwipeToReveal();
+	bindDockAutoHide();
+    // Nút nổi (+ / -)
+    $("fabAdd").addEventListener("click", () => {
+      openModal(activeTab === "expense" ? "expense" : "income");
+    });
+
+    // Tab THÊM: Phong cách trang trí
+    $("btnOpenThemeModal").addEventListener("click", () => {
+	  closeAvatarMenu();
+      $("themeModal").classList.add("open");
+      $("themeModal").setAttribute("aria-hidden", "false");
+    });
+    const closeThemeModal = () => {
+      $("themeModal").classList.remove("open");
+      $("themeModal").setAttribute("aria-hidden", "true");
+    };
+    $("btnCloseThemeModal").addEventListener("click", closeThemeModal);
+    bindBackdropClose("themeModal", closeThemeModal);
+    document.querySelectorAll("[data-theme-pick]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        applyTheme(btn.dataset.themePick);
+        closeThemeModal();
+        showToast(`Đã chọn: ${THEME_META[btn.dataset.themePick].name}`);
+      });
+    });
+
+    // Tab THÊM: Giao diện thẻ Tổng quỹ
+    $("btnOpenCardThemeModal").addEventListener("click", () => {
+	  closeAvatarMenu();
+      renderCardThemeGrid();
+      $("cardThemeModal").classList.add("open");
+      $("cardThemeModal").setAttribute("aria-hidden", "false");
+    });
+    const closeCardThemeModal = () => {
+      $("cardThemeModal").classList.remove("open");
+      $("cardThemeModal").setAttribute("aria-hidden", "true");
+    };
+    $("btnCloseCardThemeModal").addEventListener("click", closeCardThemeModal);
+    bindBackdropClose("cardThemeModal", closeCardThemeModal);
+    $("cardThemeGrid").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-card-pick]");
+      if (!btn) return;
+      applyCardTheme(btn.dataset.cardPick);
+      closeCardThemeModal();
+      const chosen = CARD_THEMES.find((c) => c.id === btn.dataset.cardPick);
+      if (chosen) showToast(`Thẻ: ${chosen.name}`);
+    });
+
+    // Dark Mode
+    $("darkToggle").addEventListener("change", (e) => applyMode(e.target.checked ? "dark" : "light"));
+
+    // Tab THÊM: Tùy chỉnh Hạng mục & Mức tiền gợi ý
+    $("btnOpenPresetsModal").addEventListener("click", () => {
+      renderManagePresets();
+      $("presetsModal").classList.add("open");
+      $("presetsModal").setAttribute("aria-hidden", "false");
+    });
+    const closePresetsModal = () => {
+      $("presetsModal").classList.remove("open");
+      $("presetsModal").setAttribute("aria-hidden", "true");
+    };
+    $("btnClosePresetsModal").addEventListener("click", closePresetsModal);
+    bindBackdropClose("presetsModal", closePresetsModal);
+
+    $("newPresetAmount").addEventListener("input", (e) => {
+      const num = parseDigits(e.target.value);
+      e.target.value = num ? new Intl.NumberFormat("vi-VN").format(num) : "";
+    });
+    $("btnAddPresetAmount").addEventListener("click", () => {
+      const val = parseDigits($("newPresetAmount").value);
+      if (val <= 0) return showToast("Nhập số tiền hợp lệ");
+      if (presets.amounts.includes(val)) return showToast("Mức tiền này đã có");
+      presets.amounts = [...presets.amounts, val].sort((a, b) => a - b);
+      $("newPresetAmount").value = "";
+      persistPresets();
+      showToast("Đã thêm mức tiền gợi ý");
+    });
+    $("manageAmountChips").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-del-amt]");
+      if (!btn) return;
+      const target = Number(btn.dataset.delAmt);
+      presets.amounts = presets.amounts.filter((n) => n !== target);
+      persistPresets();
+    });
+
+    $("presetCatTypeToggle").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-ptype]");
+      if (!btn) return;
+      presetManageType = btn.dataset.ptype;
+      $("presetCatTypeToggle").querySelectorAll("button").forEach((b) => b.classList.toggle("active", b === btn));
+      renderManagePresets();
+    });
+    $("btnAddPresetCat").addEventListener("click", () => {
+      const name = $("newPresetCat").value.trim();
+      if (!name) return showToast("Nhập tên hạng mục");
+      const list = presets[presetManageType] || [];
+      if (list.some((c) => c.toLowerCase() === name.toLowerCase())) return showToast("Hạng mục đã tồn tại");
+      presets[presetManageType] = [...list, name];
+      $("newPresetCat").value = "";
+      persistPresets();
+      showToast("Đã thêm hạng mục");
+    });
+    $("manageCategoryChips").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-del-cat]");
+      if (!btn) return;
+      const idx = Number(btn.dataset.delCat);
+      presets[presetManageType] = (presets[presetManageType] || []).filter((_, i) => i !== idx);
+      persistPresets();
+    });
+    $("btnResetPresets").addEventListener("click", () => {
+      presets = cloneDefaultPresets();
+      persistPresets();
+      showToast("Đã khôi phục mặc định");
+    });
+
+    // Tab THÊM: Kho ảnh hóa đơn theo tháng
+    $("btnOpenGalleryModal").addEventListener("click", openGalleryModal);
+    $("btnCloseGalleryModal").addEventListener("click", closeGalleryModal);
+    bindBackdropClose("galleryModal", closeGalleryModal);
+    $("btnGalleryPrev").addEventListener("click", () => {
+      galleryMonth = stepMonthString(galleryMonth, -1);
+      renderGallery();
+    });
+    $("btnGalleryNext").addEventListener("click", () => {
+      galleryMonth = stepMonthString(galleryMonth, 1);
+      renderGallery();
+    });
+    $("galleryGrid").addEventListener("click", (e) => {
+      const card = e.target.closest("[data-gallery-tx]");
+      if (!card) return;
+      const tx = allTx.find((t) => t.id === card.dataset.galleryTx);
+      if (tx && tx.receipt) {
+        const sub = `${fmtShortDate(tx.date)} · ${tx.type === "income" ? "+" : "-"}${fmtMoney(tx.amount)}`;
+        openLightbox(tx.receipt, tx.title || "Ảnh hóa đơn", sub);
+      }
+    });
+
+    // Tab THÊM: Xuất ảnh tóm tắt (có chọn tháng)
+    $("btnImgFull").addEventListener("click", openSummaryImageModal);
+    $("btnCloseImgModal").addEventListener("click", closeImgModal);
+    bindBackdropClose("imgModal", closeImgModal);
+    $("btnImgPrev").addEventListener("click", () => {
+      imgReportMonth = stepMonthString(imgReportMonth, -1);
+      renderSummaryImage(imgReportMonth);
+    });
+    $("btnImgNext").addEventListener("click", () => {
+      imgReportMonth = stepMonthString(imgReportMonth, 1);
+      renderSummaryImage(imgReportMonth);
+    });
+    $("btnDownloadImg").addEventListener("click", downloadSummaryImage);
+    $("btnShareImg").addEventListener("click", shareSummaryImage);
+
+    // Tab THÊM: Báo cáo dạng chữ (có chọn tháng & xem trước)
+    $("btnZaloFull").addEventListener("click", openTextReportModal);
+    $("btnCloseTextModal").addEventListener("click", closeTextReportModal);
+    bindBackdropClose("textReportModal", closeTextReportModal);
+    $("btnTextPrev").addEventListener("click", () => {
+      textReportMonth = stepMonthString(textReportMonth, -1);
+      renderTextReport(textReportMonth);
+    });
+    $("btnTextNext").addEventListener("click", () => {
+      textReportMonth = stepMonthString(textReportMonth, 1);
+      renderTextReport(textReportMonth);
+    });
+    $("btnCopyTextReport").addEventListener("click", () => copyTextSafe(currentTextReport));
+    $("btnShareTextReport").addEventListener("click", shareTextReport);
+
+    // Điều hướng 4 tab
+    document.querySelectorAll(".nav-btn").forEach((btn) => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    $("searchIncome").addEventListener("input", (e) => { searchIn = e.target.value; render(); });
+    $("searchExpense").addEventListener("input", (e) => { searchOut = e.target.value; render(); });
+
+    // Click giao dịch: mở Detail / xem ảnh hóa đơn / nút vuốt Sửa-Xóa
+    document.addEventListener("click", (e) => {
+      if (Date.now() < suppressClickUntil) return;
+
+      const swipeEdit = e.target.closest("[data-swipe-edit]");
+      if (swipeEdit) {
+        closeAllSwipes();
+        const tx = allTx.find((t) => t.id === swipeEdit.dataset.swipeEdit);
+        if (tx) openModal(tx.type, tx);
+        return;
+      }
+
+      const swipeDel = e.target.closest("[data-swipe-del]");
+      if (swipeDel) {
+        closeAllSwipes();
+        const tx = allTx.find((t) => t.id === swipeDel.dataset.swipeDel);
+        if (tx) openConfirmDelete(tx);
+        return;
+      }
+
+      const viewBtn = e.target.closest("[data-view-receipt]");
+      if (viewBtn) {
+        e.stopPropagation();
+        const tx = allTx.find((t) => t.id === viewBtn.dataset.viewReceipt);
+        if (tx && tx.receipt) {
+          openLightbox(tx.receipt, tx.title || "Ảnh hóa đơn", fmtShortDate(tx.date));
+        }
+        return;
+      }
+
+      const row = e.target.closest("[data-detail-id]");
+      if (row) {
+        const wrap = row.closest(".tx-swipe-wrap");
+        if (wrap && wrap.classList.contains("swiped")) {
+          wrap.classList.remove("swiped");
+          return;
+        }
+        const found = allTx.find((t) => t.id === row.dataset.detailId);
+        if (found) openDetailModal(found);
+      }
+    });
+
+    // Popup xem chi tiết
+    $("btnCloseDetail").addEventListener("click", closeDetailModal);
+    bindBackdropClose("detailModal", closeDetailModal);
+    $("detailReceiptImg").addEventListener("click", () => {
+      if (currentDetailTx && currentDetailTx.receipt) {
+        openLightbox(currentDetailTx.receipt, currentDetailTx.title || "Ảnh hóa đơn", fmtFullDate(currentDetailTx.date));
+      }
+    });
+    $("btnDetailEdit").addEventListener("click", () => {
+      const tx = currentDetailTx;
+      if (!tx) return;
+      closeDetailModal();
+      openModal(tx.type, tx);
+    });
+    $("btnDetailDelete").addEventListener("click", () => {
+      if (currentDetailTx) openConfirmDelete(currentDetailTx);
+    });
+
+    // Xác nhận xóa
+    $("btnCancelConfirm").addEventListener("click", closeConfirmDelete);
+    bindBackdropClose("confirmModal", closeConfirmDelete);
+    $("btnOkConfirm").addEventListener("click", confirmDeleteTransaction);
+
+    // Đính kèm / xem / gỡ ảnh hóa đơn trong form
+    $("btnPickReceipt").addEventListener("click", () => $("receiptFileInput").click());
+    $("btnChangeReceipt").addEventListener("click", () => $("receiptFileInput").click());
+    $("receiptPreviewThumb").addEventListener("click", () => openLightbox(currentReceiptData, $("txTitle").value || "Ảnh hóa đơn"));
+    $("btnZoomFormReceipt").addEventListener("click", () => openLightbox(currentReceiptData, $("txTitle").value || "Ảnh hóa đơn"));
+    $("btnRemoveReceipt").addEventListener("click", () => {
+      currentReceiptData = "";
+      $("receiptFileInput").value = "";
+      updateReceiptFormUI();
+    });
+
+    $("receiptFileInput").addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      $("receiptPickLabel").textContent = "Đang xử lý ảnh...";
+      try {
+        currentReceiptData = await compressReceiptImage(file);
+        updateReceiptFormUI();
+        showToast("Đã đính kèm ảnh hóa đơn");
+      } catch (err) {
+        console.error(err);
+        showToast("Không đọc được file ảnh");
+      } finally {
+        $("receiptPickLabel").textContent = "Chọn hoặc chụp ảnh hóa đơn";
+      }
+    });
+
+    // Lightbox đóng
+    $("btnCloseLightbox").addEventListener("click", closeLightbox);
+    $("receiptLightbox").addEventListener("click", (e) => {
+      if (e.target === $("receiptLightbox") || e.target.classList.contains("lightbox-body")) closeLightbox();
+    });
+
+    // Chip gợi ý số tiền & hạng mục trong form
+    $("amountChips").addEventListener("click", (e) => {
+      const btn = e.target.closest(".chip");
+      if (!btn) return;
+      const val = Number(btn.dataset.amount) || 0;
+      $("txAmount").value = new Intl.NumberFormat("vi-VN").format(val);
+      syncAmountChips();
+    });
+
+    $("categoryChips").addEventListener("click", (e) => {
+      const btn = e.target.closest(".chip");
+      if (!btn) return;
+      const cat = btn.dataset.cat;
+      selectedCategory = selectedCategory === cat ? "" : cat;
+      renderCategoryChips();
+
+      const allPresetNames = [...(presets.income || []), ...(presets.expense || [])];
+      const curTitle = $("txTitle").value.trim();
+      if (selectedCategory && (!curTitle || allPresetNames.includes(curTitle))) {
+        $("txTitle").value = selectedCategory;
+      }
+    });
+
+    // Modal thêm/sửa
+    $("btnCloseModal").addEventListener("click", closeModal);
+    bindBackdropClose("txModal", closeModal);
+    $("typeIn").addEventListener("click", () => setModalType("income"));
+    $("typeOut").addEventListener("click", () => setModalType("expense"));
+    $("txForm").addEventListener("submit", saveTransaction);
+
+    $("txAmount").addEventListener("input", (e) => {
+      const num = parseDigits(e.target.value);
+      e.target.value = num ? new Intl.NumberFormat("vi-VN").format(num) : "";
+      syncAmountChips();
+    });
+  }
+
+  /* ===== KHỞI CHẠY ===== */
+  window.KhoaApp = {
+    init(firebaseTools) {
+      fb = firebaseTools;
+      loadPrefs();
+      setAuthMode("login");
+      bindEvents();
+      updateFabForTab();
+      renderFormPresets();
+
+      fb.onAuthStateChanged(fb.auth, (user) => {
+        if (user) {
+          onSignedIn(user);
+        } else {
+          onSignedOut();
+        }
+      });
+    },
+    showError(msg) {
+      $("authSplash").classList.add("hidden");
+      $("authScreen").classList.remove("hidden");
+      loadPrefs();
+      setAuthMode("login");
+      bindEvents();
+      showAuthError(msg);
+      showToast(msg);
+    }
+  };
+})();
