@@ -1675,6 +1675,75 @@
       btn.textContent = "Lưu thay đổi";
     }
   }
+  /* ===== ĐỔI MẬT KHẨU ===== */
+  function showChangePwError(msg) {
+    $("changePwError").textContent = msg;
+    $("changePwError").classList.remove("hidden");
+  }
+
+  function hideChangePwError() {
+    $("changePwError").textContent = "";
+    $("changePwError").classList.add("hidden");
+  }
+
+  function openChangePwModal() {
+    $("oldPassword").value = "";
+    $("newPassword").value = "";
+    $("confirmNewPassword").value = "";
+    hideChangePwError();
+    $("changePwModal").classList.add("open");
+    $("changePwModal").setAttribute("aria-hidden", "false");
+    setTimeout(() => $("oldPassword").focus(), 120);
+  }
+
+  function closeChangePwModal() {
+    $("changePwModal").classList.remove("open");
+    $("changePwModal").setAttribute("aria-hidden", "true");
+  }
+
+  async function handleChangePassword(e) {
+    e.preventDefault();
+    if (!fb || !currentUser) return;
+    hideChangePwError();
+
+    const oldPw = $("oldPassword").value;
+    const newPw = $("newPassword").value;
+    const confirmPw = $("confirmNewPassword").value;
+
+    if (!oldPw) return showChangePwError("Vui lòng nhập mật khẩu hiện tại.");
+    if (newPw.length < 6) return showChangePwError("Mật khẩu mới cần tối thiểu 6 ký tự.");
+    if (newPw !== confirmPw) return showChangePwError("Mật khẩu nhập lại chưa khớp.");
+    if (newPw === oldPw) return showChangePwError("Mật khẩu mới phải khác mật khẩu hiện tại.");
+
+    const btn = $("btnSaveChangePw");
+    btn.disabled = true;
+    btn.textContent = "Đang cập nhật...";
+
+    try {
+      const cred = fb.EmailAuthProvider.credential(currentUser.email, oldPw);
+      await fb.reauthenticateWithCredential(currentUser, cred);
+      await fb.updatePassword(currentUser, newPw);
+      closeChangePwModal();
+      showToast("Đổi mật khẩu thành công");
+    } catch (err) {
+      console.error(err);
+      const code = err && err.code;
+      if (code === "auth/invalid-credential" || code === "auth/wrong-password") {
+        showChangePwError("Mật khẩu hiện tại không đúng.");
+      } else if (code === "auth/weak-password") {
+        showChangePwError("Mật khẩu mới quá yếu (cần tối thiểu 6 ký tự).");
+      } else if (code === "auth/too-many-requests") {
+        showChangePwError("Thử sai quá nhiều lần. Vui lòng đợi lát rồi thử lại.");
+      } else if (code === "auth/network-request-failed") {
+        showChangePwError("Lỗi kết nối mạng. Vui lòng thử lại.");
+      } else {
+        showChangePwError("Không thể đổi mật khẩu. Vui lòng thử lại.");
+      }
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Cập nhật mật khẩu";
+    }
+  }
   /* ===== MODAL THÊM / SỬA GIAO DỊCH ===== */
   function syncAmountChips() {
     const current = parseDigits($("txAmount").value);
@@ -1897,7 +1966,11 @@
       }
     });
     $("profileForm").addEventListener("submit", saveProfile);
-
+	// Đổi mật khẩu
+    $("btnOpenChangePwModal").addEventListener("click", openChangePwModal);
+    $("btnCloseChangePw").addEventListener("click", closeChangePwModal);
+    bindBackdropClose("changePwModal", closeChangePwModal);
+    $("changePwForm").addEventListener("submit", handleChangePassword);
     // Đăng xuất (dùng chung cho tab Thêm & menu Avatar)
     const handleLogout = async () => {
       closeAvatarMenu();
