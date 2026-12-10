@@ -102,8 +102,28 @@
              linear-gradient(135deg, #0e7490 0%, #2563eb 55%, #7c3aed 100%);
 }
 
-/* ===== CƠ BẢN ===== */
-* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+/* ===== CƠ BẢN (CHUẨN CẢM GIÁC APP ĐIỆN THOẠI) ===== */
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Cho phép gõ & chọn chữ trong ô nhập liệu và khung xem báo cáo chữ */
+input, textarea, select, .text-preview-box pre {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+html {
+  overscroll-behavior: none;
+  touch-action: manipulation;
+}
 
 body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -113,6 +133,13 @@ body {
   min-height: 100vh;
   line-height: 1.45;
   font-variant-numeric: tabular-nums;
+  overscroll-behavior-y: none;
+  overscroll-behavior-x: none;
+}
+
+img, svg {
+  -webkit-user-drag: none;
+  user-drag: none;
 }
 
 button, input, select { font: inherit; color: inherit; }
@@ -122,7 +149,7 @@ svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width:
 .app-shell {
   max-width: 480px;
   margin: 0 auto;
-  padding: 18px 16px calc(148px + env(safe-area-inset-bottom));
+  padding: calc(18px + env(safe-area-inset-top)) 16px calc(148px + env(safe-area-inset-bottom));
 }
 
 /* ===== MÀN HÌNH ĐĂNG NHẬP / ĐĂNG KÝ ===== */
@@ -1128,19 +1155,40 @@ button.menu-row:active { background: var(--surface-soft); }
 .field input:focus { border-color: var(--accent); background: var(--surface); }
 #txAmount { font-size: 22px; font-weight: 700; }
 
-.chip-row { display: flex; gap: 6px; overflow-x: auto; padding-top: 8px; scrollbar-width: none; }
+/* Fix viền chip bị che khuất khi chọn trên iOS */
+.chip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 8px 2px 4px;
+  margin: 0 -2px;
+  scrollbar-width: none;
+}
 .chip-row::-webkit-scrollbar { display: none; }
 .chip-wrap { display: flex; flex-wrap: wrap; gap: 7px; }
 
 .chip {
-  display: inline-flex; align-items: center; gap: 5px;
-  padding: 6px 12px; border-radius: 999px;
-  font-size: 12.5px; font-weight: 600;
-  background: var(--surface-soft); color: var(--muted);
-  border: 1px solid transparent; white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  background: var(--surface-soft);
+  color: var(--muted);
+  border: 1.5px solid transparent;
+  white-space: nowrap;
 }
 .chip:active { transform: scale(0.95); }
-.chip.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.chip.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent);
+}
 .chip-danger { background: var(--out-bg); color: var(--out); }
 .chip-x {
   width: 16px; height: 16px; border-radius: 50%;
@@ -1149,7 +1197,35 @@ button.menu-row:active { background: var(--surface-soft); }
   font-size: 12px; line-height: 1; color: var(--text);
 }
 
-.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* Fix ô Ngày & Người nộp bị lệch chiều cao và chồng lấn trên iOS */
+.field-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  align-items: end;
+  margin-bottom: 14px;
+}
+.field-row .field {
+  min-width: 0;
+  margin-bottom: 0;
+}
+.field-row .field input {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: 44px;
+  padding: 0 10px;
+  font-size: 14px;
+  line-height: normal;
+}
+.field-row input[type="date"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  overflow: hidden;
+}
 
 /* Tùy chỉnh gợi ý */
 .preset-section { margin-bottom: 18px; }
@@ -1226,7 +1302,45 @@ button.menu-row:active { background: var(--surface-soft); }
 .gallery-sub { display: flex; justify-content: space-between; align-items: center; margin-top: 3px; font-size: 11.5px; color: var(--muted); }
 .gallery-sub b.in { color: var(--in); }
 .gallery-sub b.out { color: var(--out); }
-
+/* Lưới chọn Tháng / Năm */
+.month-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.mp-item {
+  position: relative;
+  padding: 12px 6px;
+  border-radius: 14px;
+  background: var(--surface-soft);
+  border: 1.5px solid transparent;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  text-align: center;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.mp-item:active { transform: scale(0.96); }
+.mp-item.is-today {
+  border-color: var(--border);
+  color: var(--accent);
+}
+.mp-item.active {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+}
+.mp-dot {
+  position: absolute;
+  bottom: 5px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.mp-item.active .mp-dot { background: rgba(255, 255, 255, 0.85); }
 /* Xem trước ảnh & báo cáo chữ */
 .img-preview-box {
   background: var(--surface-soft); border-radius: 16px;

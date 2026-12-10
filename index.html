@@ -96,7 +96,7 @@
             <button type="button" class="month-pill-btn" id="btnPrevMonth" aria-label="Tháng trước">
               <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
             </button>
-            <button type="button" class="month-pill-label" id="monthLabel" title="Bấm để về tháng hiện tại">T--/----</button>
+            <button type="button" class="month-pill-label" id="monthLabel" title="Chọn tháng / năm">T--/----</button>
             <button type="button" class="month-pill-btn" id="btnNextMonth" aria-label="Tháng sau">
               <svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
             </button>
@@ -111,7 +111,7 @@
                 </span>
                 <div class="drop-text">
                   <strong>Phong cách trang trí</strong>
-                  <small id="currentThemeName">Y tế Tối giản</small>
+                  <small id="currentThemeName">Tối giản</small>
                 </div>
                 <svg class="menu-chev" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
               </button>
@@ -524,22 +524,22 @@
       <div class="theme-grid" id="themeGrid">
         <button type="button" class="theme-card" data-theme-pick="medical">
           <div class="swatches"><span style="background:#0d9488"></span><span style="background:#f0fdfa"></span></div>
-          <strong>Y tế Tối giản</strong>
+          <strong>Tối giản</strong>
           <small>Xanh ngọc dịu mắt</small>
         </button>
         <button type="button" class="theme-card" data-theme-pick="fintech">
           <div class="swatches"><span style="background:#4f46e5"></span><span style="background:#eef2ff"></span></div>
-          <strong>Tài chính Hiện đại</strong>
+          <strong>Hiện đại</strong>
           <small>Xanh chàm sắc nét</small>
         </button>
         <button type="button" class="theme-card" data-theme-pick="glass">
           <div class="swatches"><span style="background:#0284c7"></span><span style="background:#e0f2fe"></span></div>
-          <strong>Kính mờ Nhẹ nhàng</strong>
+          <strong>Nhẹ nhàng</strong>
           <small>Nền chuyển sắc mềm</small>
         </button>
         <button type="button" class="theme-card" data-theme-pick="ledger">
           <div class="swatches"><span style="background:#15803d"></span><span style="background:#faf7f2"></span></div>
-          <strong>Sổ Kế toán</strong>
+          <strong>Cổ điển</strong>
           <small>Giấy kem ấm cổ điển</small>
         </button>
       </div>
@@ -731,6 +731,33 @@
           <button type="submit" class="btn-primary" id="btnSaveProfile">Lưu thay đổi</button>
         </div>
       </form>
+    </div>
+  </div>
+  <!-- MODAL CHỌN THÁNG / NĂM -->
+  <div class="modal-backdrop" id="monthPickerModal" aria-hidden="true">
+    <div class="modal-sheet" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h3>Chọn tháng / năm</h3>
+        <button class="icon-btn" id="btnCloseMonthPicker" aria-label="Đóng">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="month-bar compact">
+        <button type="button" class="month-btn" id="btnPickerPrevYear" aria-label="Năm trước">
+          <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <span class="month-label" id="pickerYearLabel">2026</span>
+        <button type="button" class="month-btn" id="btnPickerNextYear" aria-label="Năm sau">
+          <svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+      </div>
+
+      <div class="month-picker-grid" id="monthPickerGrid"></div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn-secondary" id="btnPickerToday">Về tháng hiện tại</button>
+      </div>
     </div>
   </div>
   <!-- MODAL 10: XÁC NHẬN XÓA -->

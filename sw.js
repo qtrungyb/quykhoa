@@ -1,4 +1,4 @@
-const CACHE_NAME = "quy-khoa-v1";
+const CACHE_NAME = "quy-khoa-v1.1";
 const CORE_ASSETS = [
   "./",
   "./index.html",

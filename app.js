@@ -4,6 +4,7 @@
   const DB_USERS_PATH = "quy_khoa_kham_benh/users";
   const getTxPath = () => `${DB_ACCOUNTS_PATH}/${currentUser.uid}/transactions`;
   const getPresetsPath = () => `${DB_ACCOUNTS_PATH}/${currentUser.uid}/presets`;
+  const getPrefsPath = () => `${DB_ACCOUNTS_PATH}/${currentUser.uid}/prefs`;
 
   const ROLE_LABELS = {
     admin: "Admin",
@@ -39,10 +40,10 @@
   };
 
   const THEME_META = {
-    medical: { name: "Y tế Tối giản", c1: "#0f766e", c2: "#0d9488" },
-    fintech: { name: "Tài chính Hiện đại", c1: "#1e1b4b", c2: "#4338ca" },
-    glass:   { name: "Kính mờ Nhẹ nhàng", c1: "#0284c7", c2: "#14b8a6" },
-    ledger:  { name: "Sổ Kế toán", c1: "#14532d", c2: "#166534" }
+    medical: { name: "Tối giản", c1: "#0f766e", c2: "#0d9488" },
+    fintech: { name: "Hiện đại", c1: "#1e1b4b", c2: "#4338ca" },
+    glass:   { name: "Nhẹ nhàng", c1: "#0284c7", c2: "#14b8a6" },
+    ledger:  { name: "Cổ điển", c1: "#14532d", c2: "#166534" }
   };
 
   const CARD_THEMES = [
@@ -85,6 +86,7 @@
 
   let activeTab = "overview";
   let selectedMonth = currentMonthStr();
+  let pickerYear = Number(selectedMonth.split("-")[0]);
   let galleryMonth = currentMonthStr();
   let imgReportMonth = currentMonthStr();
   let textReportMonth = currentMonthStr();
@@ -440,6 +442,15 @@
         render();
       })
     );
+	// Lắng nghe giao diện & phong cách riêng của tài khoản đang đăng nhập
+    unsubs.push(
+      fb.onValue(fb.ref(fb.db, getPrefsPath()), (snap) => {
+        const p = snap.val() || {};
+        applyTheme(p.theme || "medical", false);
+        applyCardTheme(p.card || "auto", false);
+        applyMode(p.mode || "light", false);
+      })
+    );
   }
 
   function onSignedOut() {
@@ -450,7 +461,16 @@
     allUsers = [];
     loaded = false;
     closeAllModals();
-    $("appRoot").classList.add("hidden");
+    localStorage.removeItem("qk_theme");
+    localStorage.removeItem("qk_card_theme");
+    localStorage.removeItem("qk_mode");
+    localStorage.removeItem("qk_hide");
+    hideMoney = false;
+    $("btnToggleEye").innerHTML = EYE_OPEN_SVG;
+    applyTheme("medical", false);
+    applyCardTheme("auto", false);
+    applyMode("light", false);
+	$("appRoot").classList.add("hidden");
     $("authSplash").classList.add("hidden");
 	$("authScreen").classList.remove("hidden");
   }
@@ -532,6 +552,31 @@
   }
 
   /* ===== GIAO DIỆN, CHỦ ĐỀ THẺ, DARK MODE & ẨN SỐ TIỀN ===== */
+  function saveUserPrefsToFirebase(partial) {
+    if (!fb || !currentUser) return;
+    fb.update(fb.ref(fb.db, getPrefsPath()), partial).catch((err) => {
+      console.error("Lỗi lưu giao diện lên Firebase:", err);
+    });
+  }
+
+  function updateMetaThemeColor() {
+    const meta = $("metaThemeColor");
+    if (!meta) return;
+    const mode = document.documentElement.getAttribute("data-mode");
+    if (mode === "dark") {
+      meta.setAttribute("content", "#0b1115");
+      return;
+    }
+    const theme = document.documentElement.getAttribute("data-theme") || "medical";
+    const lightBg = {
+      medical: "#f4f7f7",
+      fintech: "#f5f6fa",
+      glass: "#e0f2fe",
+      ledger: "#f7f3eb"
+    };
+    meta.setAttribute("content", lightBg[theme] || "#f4f7f7");
+  }
+
   function loadPrefs() {
     applyTheme(localStorage.getItem("qk_theme") || "medical", false);
     applyCardTheme(localStorage.getItem("qk_card_theme") || "auto", false);
@@ -543,20 +588,23 @@
   function applyTheme(theme, save = true) {
     const valid = THEME_META[theme] ? theme : "medical";
     document.documentElement.setAttribute("data-theme", valid);
-    if (save) localStorage.setItem("qk_theme", valid);
+    localStorage.setItem("qk_theme", valid);
     $("currentThemeName").textContent = THEME_META[valid].name;
     document.querySelectorAll("[data-theme-pick]").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.themePick === valid);
     });
     renderCardThemeGrid();
+    updateMetaThemeColor();
+    if (save) saveUserPrefsToFirebase({ theme: valid });
   }
 
   function applyCardTheme(cardId, save = true) {
     const found = CARD_THEMES.find((c) => c.id === cardId) || CARD_THEMES[0];
     document.documentElement.setAttribute("data-card", found.id);
-    if (save) localStorage.setItem("qk_card_theme", found.id);
+    localStorage.setItem("qk_card_theme", found.id);
     $("currentCardThemeName").textContent = found.name;
     renderCardThemeGrid();
+    if (save) saveUserPrefsToFirebase({ card: found.id });
   }
 
   function getActiveCardGradientColors() {
@@ -588,11 +636,12 @@
   }
 
   function applyMode(mode, save = true) {
-    document.documentElement.setAttribute("data-mode", mode);
-    if (save) localStorage.setItem("qk_mode", mode);
-    $("darkToggle").checked = mode === "dark";
-    const metaTheme = $("metaThemeColor");
-    if (metaTheme) metaTheme.setAttribute("content", mode === "dark" ? "#0b1115" : "#f4f7f7");
+    const valid = mode === "dark" ? "dark" : "light";
+    document.documentElement.setAttribute("data-mode", valid);
+    localStorage.setItem("qk_mode", valid);
+    $("darkToggle").checked = valid === "dark";
+    updateMetaThemeColor();
+    if (save) saveUserPrefsToFirebase({ mode: valid });
   }
 
   function setHideMoney(val) {
@@ -691,7 +740,45 @@
     }
     render();
   }
+  /* ===== HỘP THOẠI CHỌN THÁNG / NĂM ===== */
+  function openMonthPickerModal() {
+    pickerYear = Number(selectedMonth.split("-")[0]) || new Date().getFullYear();
+    renderMonthPicker();
+    $("monthPickerModal").classList.add("open");
+    $("monthPickerModal").setAttribute("aria-hidden", "false");
+  }
 
+  function closeMonthPickerModal() {
+    $("monthPickerModal").classList.remove("open");
+    $("monthPickerModal").setAttribute("aria-hidden", "true");
+  }
+
+  function renderMonthPicker() {
+    $("pickerYearLabel").textContent = pickerYear;
+    const todayYm = currentMonthStr();
+
+    // Đánh dấu chấm nhỏ cho những tháng có giao dịch trong năm đang xem
+    const monthsWithData = new Set(
+      allTx
+        .map((t) => (t.date || "").slice(0, 7))
+        .filter((ym) => ym.startsWith(`${pickerYear}-`))
+    );
+
+    let html = "";
+    for (let m = 1; m <= 12; m++) {
+      const ym = `${pickerYear}-${pad2(m)}`;
+      const isSelected = ym === selectedMonth;
+      const isToday = ym === todayYm;
+      const hasData = monthsWithData.has(ym);
+      html += `
+        <button type="button" class="mp-item ${isSelected ? "active" : ""} ${isToday ? "is-today" : ""}" data-pick-month="${ym}">
+          Tháng ${m}
+          ${hasData ? '<span class="mp-dot"></span>' : ""}
+        </button>
+      `;
+    }
+    $("monthPickerGrid").innerHTML = html;
+  }
   /* ===== TÍNH TOÁN DỮ LIỆU ===== */
   function getMonthData(targetMonth = selectedMonth) {
     let opening = 0;
@@ -1848,8 +1935,27 @@
     // Thanh chọn tháng
     $("btnPrevMonth").addEventListener("click", () => shiftMonth(-1));
     $("btnNextMonth").addEventListener("click", () => shiftMonth(1));
-    $("monthLabel").addEventListener("click", () => {
+    $("monthLabel").addEventListener("click", openMonthPickerModal);
+    $("btnCloseMonthPicker").addEventListener("click", closeMonthPickerModal);
+    bindBackdropClose("monthPickerModal", closeMonthPickerModal);
+    $("btnPickerPrevYear").addEventListener("click", () => {
+      pickerYear -= 1;
+      renderMonthPicker();
+    });
+    $("btnPickerNextYear").addEventListener("click", () => {
+      pickerYear += 1;
+      renderMonthPicker();
+    });
+    $("monthPickerGrid").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-pick-month]");
+      if (!btn) return;
+      selectedMonth = btn.dataset.pickMonth;
+      closeMonthPickerModal();
+      render();
+    });
+    $("btnPickerToday").addEventListener("click", () => {
       selectedMonth = currentMonthStr();
+      closeMonthPickerModal();
       render();
     });
 
@@ -1864,6 +1970,13 @@
     bindHeroSwipe();
     bindSwipeToReveal();
 	bindDockAutoHide();
+	// Chặn menu ngữ cảnh khi nhấn giữ lâu trên điện thoại (trừ ô nhập liệu & khung báo cáo chữ)
+    document.addEventListener("contextmenu", (e) => {
+      if (e.target.closest("input, textarea, .text-preview-box")) return;
+      e.preventDefault();
+    });
+    // Chặn chụm 2 ngón phóng to nhầm trên iOS
+    document.addEventListener("gesturestart", (e) => e.preventDefault());
     // Nút nổi (+ / -)
     $("fabAdd").addEventListener("click", () => {
       openModal(activeTab === "expense" ? "expense" : "income");
