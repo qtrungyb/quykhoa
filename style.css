@@ -303,7 +303,7 @@ svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width:
 }
 .title-accent-bar {
   width: 3.5px;
-  height: 30px;
+  height: 32px;
   border-radius: 99px;
   background: var(--header-accent);
   flex-shrink: 0;
@@ -312,13 +312,17 @@ svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width:
 .title-stack { min-width: 0; }
 .title-sub {
   display: block;
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--muted);
-  line-height: 1.1;
-  margin-bottom: 2px;
+  letter-spacing: 0.03em;
+  color: var(--header-accent);
+  line-height: 1.25;
+  margin-bottom: 1px;
   white-space: nowrap;
+  -webkit-font-smoothing: antialiased;
+}
+[data-mode="dark"] .topbar:not([data-tab="income"]):not([data-tab="expense"]) .title-sub {
+  color: #cbd5e1;
 }
 .topbar h1 {
   font-size: 17.5px;
@@ -491,15 +495,33 @@ button.avatar-drop-row:active { background: var(--surface-soft); }
 .hero-flipper { display: grid; }
 
 .hero-face {
+  position: relative;
   grid-area: 1 / 1;
   background: var(--hero-bg);
   color: var(--hero-text);
   border-radius: 24px;
   padding: 20px 20px 18px;
-  box-shadow: var(--shadow);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.24);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+}
+/* Tạo chiều sâu bằng 2 vầng sáng mờ góc thẻ */
+.hero-face::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    radial-gradient(circle at 92% 8%, rgba(255, 255, 255, 0.22) 0%, transparent 46%),
+    radial-gradient(circle at 8% 96%, rgba(0, 0, 0, 0.16) 0%, transparent 50%);
+  pointer-events: none;
+  z-index: 0;
+}
+.hero-face > * {
+  position: relative;
+  z-index: 1;
 }
 
 .hero-face.back { display: none; }
@@ -525,7 +547,25 @@ button.avatar-drop-row:active { background: var(--surface-soft); }
   gap: 8px; margin-bottom: 4px;
 }
 .hero-caption { font-size: 13px; opacity: 0.88; font-weight: 500; }
-
+.hero-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.hero-eye-inline {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  color: rgba(255, 255, 255, 0.85);
+  display: grid;
+  place-items: center;
+  transition: background 0.15s, transform 0.15s;
+}
+.hero-eye-inline svg { width: 15px; height: 15px; }
+.hero-eye-inline:active {
+  background: rgba(255, 255, 255, 0.18);
+  transform: scale(0.9);
+}
 .hero-tools { display: flex; align-items: center; gap: 6px; }
 .hero-tool-btn {
   width: 32px; height: 32px; border-radius: 10px;
@@ -737,11 +777,57 @@ button.avatar-drop-row:active { background: var(--surface-soft); }
 .tx-amt.out { color: var(--out); }
 
 .empty-state {
-  text-align: center; padding: 32px 16px;
-  color: var(--muted); font-size: 13.5px;
-  background: var(--surface); border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  padding: 36px 20px;
+  background: var(--surface);
+  border-radius: 20px;
   border: 1px dashed var(--border);
 }
+.empty-ico {
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
+}
+.empty-ico.in { background: var(--in-bg); color: var(--in); }
+.empty-ico.out { background: var(--out-bg); color: var(--out); }
+.empty-ico svg { width: 22px; height: 22px; }
+.empty-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+.empty-sub {
+  font-size: 12.5px;
+  color: var(--muted);
+  max-width: 240px;
+}
+.empty-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 700;
+  transition: transform 0.15s;
+}
+.empty-cta svg { width: 15px; height: 15px; stroke-width: 2.2; }
+.empty-cta.in { background: var(--in-bg); color: var(--in); }
+.empty-cta.out { background: var(--out-bg); color: var(--out); }
+.empty-cta:active { transform: scale(0.95); }
 
 /* ===== TAB THÊM & THẺ TÀI KHOẢN ===== */
 .account-card {

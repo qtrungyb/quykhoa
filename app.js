@@ -106,7 +106,8 @@
   let lastCanvasBlob = null;
   let lastCanvasDataUrl = "";
   let currentTextReport = "";
-
+  const animFrames = new WeakMap();
+  let lastHeroVals = { balance: null, income: null, expense: null };
   const $ = (id) => document.getElementById(id);
 
   function cloneDefaultPresets() {
@@ -194,7 +195,40 @@
   function parseDigits(val) {
     return Number(String(val || "").replace(/[^\d]/g, "")) || 0;
   }
+  /* ===== HIỆU ỨNG SỐ NHẢY MƯỢT ===== */
+  function cancelNumberAnim(el) {
+    if (!el) return;
+    const rafId = animFrames.get(el);
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      animFrames.delete(el);
+    }
+  }
 
+  function animateNumber(el, fromVal, toVal, formatter, duration = 280) {
+    if (!el) return;
+    cancelNumberAnim(el);
+    if (hideMoney || fromVal === null || fromVal === toVal) {
+      el.textContent = formatter(toVal);
+      return;
+    }
+    const startTime = performance.now();
+    const diff = toVal - fromVal;
+
+    const tick = (now) => {
+      const progress = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3); // Ease-out mượt
+      const current = Math.round(fromVal + diff * eased);
+      el.textContent = formatter(current);
+      if (progress < 1) {
+        animFrames.set(el, requestAnimationFrame(tick));
+      } else {
+        el.textContent = formatter(toVal);
+        animFrames.delete(el);
+      }
+    };
+    animFrames.set(el, requestAnimationFrame(tick));
+  }
   function showToast(msg) {
     const t = $("toast");
     t.textContent = msg;
@@ -364,8 +398,7 @@
     $("adminBlock").classList.toggle("hidden", !isAdmin());
     $("btnOpenPresetsModal").classList.toggle("hidden", !canManage());
     $("reportBlock").classList.toggle("hidden", !canManage());
-	$("btnHeroImg").classList.toggle("hidden", !canManage());
-    $("btnHeroText").classList.toggle("hidden", !canManage());
+	$("btnHeroReport").classList.toggle("hidden", !canManage());
     updateFabForTab();
   }
 
@@ -393,6 +426,7 @@
 	allTx = [];
     presets = cloneDefaultPresets();
     loaded = false;
+	lastHeroVals = { balance: null, income: null, expense: null };
     // Lắng nghe quyền của chính mình (cập nhật realtime nếu Admin đổi quyền)
     unsubs.push(
       fb.onValue(fb.ref(fb.db, `${DB_USERS_PATH}/${user.uid}`), (snap) => {
@@ -460,6 +494,7 @@
     allTx = [];
     allUsers = [];
     loaded = false;
+	lastHeroVals = { balance: null, income: null, expense: null };
     closeAllModals();
     localStorage.removeItem("qk_theme");
     localStorage.removeItem("qk_card_theme");
@@ -864,10 +899,65 @@
       </div>
     `;
   }
+  function renderEmptyState(kind, isSearching = false) {
+    if (isSearching) {
+      return `
+        <div class="empty-state">
+          <div class="empty-ico">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          </div>
+          <div class="empty-title">Không tìm thấy kết quả</div>
+          <div class="empty-sub">Thử đổi từ khóa tìm kiếm hoặc kiểm tra tháng khác</div>
+        </div>
+      `;
+    }
 
+    const cfg = {
+      overview: {
+        cls: "",
+        ico: '<svg viewBox="0 0 24 24"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg>',
+        title: "Chưa có giao dịch tháng này",
+        sub: "Mọi khoản thu chi của tháng sẽ hiển thị gọn gàng tại đây",
+        cta: "Ghi khoản đầu tiên",
+        ctaIcon: PLUS_SVG,
+        addType: "income"
+      },
+      income: {
+        cls: "in",
+        ico: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="8 12 12 8 16 12"/><line x1="12" y1="16" x2="12" y2="8"/></svg>',
+        title: "Chưa có khoản thu nào",
+        sub: "Ghi lại tiền đóng quỹ, bồi dưỡng hoặc tài trợ trong tháng",
+        cta: "Ghi khoản thu",
+        ctaIcon: PLUS_SVG,
+        addType: "income"
+      },
+      expense: {
+        cls: "out",
+        ico: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="16 12 12 16 8 12"/><line x1="12" y1="8" x2="12" y2="16"/></svg>',
+        title: "Chưa có khoản chi nào",
+        sub: "Ghi lại các khoản chi tiêu và đính kèm ảnh hóa đơn nếu có",
+        cta: "Ghi khoản chi",
+        ctaIcon: MINUS_SVG,
+        addType: "expense"
+      }
+    }[kind];
+
+    const btnHtml = canManage()
+      ? `<button type="button" class="empty-cta ${cfg.cls}" data-empty-add="${cfg.addType}">${cfg.ctaIcon}<span>${cfg.cta}</span></button>`
+      : "";
+
+    return `
+      <div class="empty-state">
+        <div class="empty-ico ${cfg.cls}">${cfg.ico}</div>
+        <div class="empty-title">${cfg.title}</div>
+        <div class="empty-sub">${cfg.sub}</div>
+        ${btnHtml}
+      </div>
+    `;
+  }
   function renderGroupedOverview(monthList) {
     if (!monthList.length) {
-      return '<div class="empty-state">Chưa có giao dịch trong tháng này</div>';
+      return renderEmptyState("overview");
     }
 
     const groups = new Map();
@@ -946,9 +1036,19 @@
     const { opening, monthIn, monthOut, net, closing, monthList } = getMonthData();
 
     $("heroLabel").textContent = selectedMonth === currentMonthStr() ? "Tổng quỹ" : `Tổng quỹ T${Number(m)}/${y}`;
-    $("heroBalance").textContent = showMoney(closing);
-    $("heroIncome").textContent = showMoney(monthIn);
-    $("heroExpense").textContent = showMoney(monthOut);
+    if (hideMoney) {
+      cancelNumberAnim($("heroBalance"));
+      cancelNumberAnim($("heroIncome"));
+      cancelNumberAnim($("heroExpense"));
+      $("heroBalance").textContent = "•••••• ₫";
+      $("heroIncome").textContent = "•••••• ₫";
+      $("heroExpense").textContent = "•••••• ₫";
+    } else {
+      animateNumber($("heroBalance"), lastHeroVals.balance, closing, fmtMoney);
+      animateNumber($("heroIncome"), lastHeroVals.income, monthIn, fmtMoney);
+      animateNumber($("heroExpense"), lastHeroVals.expense, monthOut, fmtMoney);
+    }
+    lastHeroVals = { balance: closing, income: monthIn, expense: monthOut };
     $("heroOpening").textContent = showMoney(opening);
     $("heroNet").textContent = showSigned(net);
 
@@ -966,7 +1066,7 @@
     $("incomeTabTotal").textContent = showMoney(monthIn);
     $("incomeList").innerHTML = filteredIn.length
       ? filteredIn.map((tx) => renderTxItem(tx, false)).join("")
-      : '<div class="empty-state">Chưa có khoản thu nào</div>';
+      : renderEmptyState("income", Boolean(searchIn.trim()));
 
     const allOut = monthList.filter((t) => t.type === "expense");
     const filteredOut = filterByQuery(allOut, searchOut);
@@ -974,7 +1074,7 @@
     $("expenseTabTotal").textContent = showMoney(monthOut);
     $("expenseList").innerHTML = filteredOut.length
       ? filteredOut.map((tx) => renderTxItem(tx, false)).join("")
-      : '<div class="empty-state">Chưa có khoản chi nào</div>';
+      : renderEmptyState("expense", Boolean(searchOut.trim()));
 
     const totalReceipts = allTx.filter((t) => Boolean(t.receipt)).length;
     $("gallerySummary").textContent = totalReceipts
@@ -2036,8 +2136,24 @@
     $("btnToggleEye").addEventListener("click", () => setHideMoney(!hideMoney));
     $("btnFlipToBack").addEventListener("click", () => flipHeroCard(true));
     $("btnFlipToFront").addEventListener("click", () => flipHeroCard(false));
-	$("btnHeroImg").addEventListener("click", openSummaryImageModal);
-    $("btnHeroText").addEventListener("click", openTextReportModal);
+	const closeReportChoice = () => {
+      $("reportChoiceModal").classList.remove("open");
+      $("reportChoiceModal").setAttribute("aria-hidden", "true");
+    };
+    $("btnHeroReport").addEventListener("click", () => {
+      $("reportChoiceModal").classList.add("open");
+      $("reportChoiceModal").setAttribute("aria-hidden", "false");
+    });
+    $("btnCloseReportChoice").addEventListener("click", closeReportChoice);
+    bindBackdropClose("reportChoiceModal", closeReportChoice);
+    $("btnChoiceImg").addEventListener("click", () => {
+      closeReportChoice();
+      openSummaryImageModal();
+    });
+    $("btnChoiceText").addEventListener("click", () => {
+      closeReportChoice();
+      openTextReportModal();
+    });
     $("btnStatIn").addEventListener("click", () => switchTab("income"));
     $("btnStatOut").addEventListener("click", () => switchTab("expense"));
     bindHeroSwipe();
@@ -2227,7 +2343,11 @@
     // Click giao dịch: mở Detail / xem ảnh hóa đơn / nút vuốt Sửa-Xóa
     document.addEventListener("click", (e) => {
       if (Date.now() < suppressClickUntil) return;
-
+	  const emptyAddBtn = e.target.closest("[data-empty-add]");
+      if (emptyAddBtn) {
+        openModal(emptyAddBtn.dataset.emptyAdd);
+        return;
+      }
       const swipeEdit = e.target.closest("[data-swipe-edit]");
       if (swipeEdit) {
         closeAllSwipes();
