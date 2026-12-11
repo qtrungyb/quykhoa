@@ -2,7 +2,8 @@
   const AUTH_DOMAIN = "quykhoa.com";
   const DB_ACCOUNTS_PATH = "quy_khoa_kham_benh/accounts";
   const DB_USERS_PATH = "quy_khoa_kham_benh/users";
-  const getTxPath = () => `${DB_ACCOUNTS_PATH}/${currentUser.uid}/transactions`;
+  const getActiveAccountUid = () => viewingUid || (currentUser ? currentUser.uid : "");
+  const getTxPath = () => `${DB_ACCOUNTS_PATH}/${getActiveAccountUid()}/transactions`;
   const getPresetsPath = () => `${DB_ACCOUNTS_PATH}/${currentUser.uid}/presets`;
   const getPrefsPath = () => `${DB_ACCOUNTS_PATH}/${currentUser.uid}/prefs`;
 
@@ -71,7 +72,8 @@
   let loaded = false;
   let presets = cloneDefaultPresets();
   let unsubs = [];
-
+  let txUnsub = null;
+  let viewingUid = null;
   // Trạng thái tài khoản
   let authMode = "login"; // "login" | "register"
   let currentUser = null;
@@ -122,7 +124,9 @@
   const getRole = () => (currentProfile && currentProfile.role) || "member";
   const isAdmin = () => getRole() === "admin";
   const canManage = () => ["admin", "treasurer"].includes(getRole());
-
+  const isInspecting = () => Boolean(viewingUid && currentUser && viewingUid !== currentUser.uid);
+  const canEditTx = () => canManage() && !isInspecting();
+  const getViewingUser = () => (isInspecting() ? allUsers.find((u) => u.uid === viewingUid) : null);
   /* ===== ĐỊNH DẠNG ===== */
   const fmtMoney = (n) => new Intl.NumberFormat("vi-VN").format(Math.round(n || 0)) + " ₫";
   const fmtSigned = (n) => (n > 0 ? "+" : n < 0 ? "-" : "") + fmtMoney(Math.abs(n));
@@ -375,7 +379,11 @@
   }
 
   function detachDataListeners() {
-    while (unsubs.length) {
+    if (txUnsub) {
+      try { txUnsub(); } catch {}
+      txUnsub = null;
+    }
+	while (unsubs.length) {
       const fn = unsubs.pop();
       try { fn(); } catch {}
     }
@@ -423,6 +431,8 @@
 
     applyRolePermissionsUI();
     detachDataListeners();
+	viewingUid = null;
+    updateInspectUI();
 	allTx = [];
     presets = cloneDefaultPresets();
     loaded = false;
@@ -432,7 +442,8 @@
       fb.onValue(fb.ref(fb.db, `${DB_USERS_PATH}/${user.uid}`), (snap) => {
         if (snap.exists()) {
           currentProfile = { uid: user.uid, ...snap.val() };
-          applyRolePermissionsUI();
+          if (!isAdmin() && viewingUid) stopInspecting(false);
+		  applyRolePermissionsUI();
           render();
         }
       })
@@ -447,25 +458,17 @@
           .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
         $("usersCountMeta").textContent = `${allUsers.length} tài khoản đã đăng ký`;
         if ($("usersModal").classList.contains("open")) renderUsersList();
+		const treasurers = allUsers.filter((u) => u.role === "treasurer");
+        $("inspectCountMeta").textContent = treasurers.length
+          ? `${treasurers.length} tài khoản Thủ quỹ`
+          : "Chưa có tài khoản Thủ quỹ nào";
+        if ($("inspectModal").classList.contains("open")) renderInspectList();
+        updateInspectUI();
       })
     );
 
-    // Lắng nghe giao dịch
-    unsubs.push(
-      fb.onValue(
-        fb.ref(fb.db, getTxPath()),
-        (snap) => {
-          const raw = snap.val() || {};
-          allTx = Object.entries(raw).map(([id, val]) => ({ id, ...val }));
-          loaded = true;
-          render();
-        },
-        (err) => {
-          console.error(err);
-          showToast("Mất kết nối dữ liệu Firebase");
-        }
-      )
-    );
+    // Lắng nghe giao dịch theo tài khoản đang xem
+    attachTxListener();
 
     // Lắng nghe gợi ý hạng mục & mức tiền
     unsubs.push(
@@ -494,6 +497,8 @@
     allTx = [];
     allUsers = [];
     loaded = false;
+	viewingUid = null;
+    updateInspectUI();
 	lastHeroVals = { balance: null, income: null, expense: null };
     closeAllModals();
     localStorage.removeItem("qk_theme");
@@ -564,7 +569,122 @@
       })
       .join("");
   }
+  /* ===== ADMIN XEM SỔ THU / CHI CỦA THỦ QUỸ ===== */
+  function attachTxListener() {
+    if (txUnsub) {
+      try { txUnsub(); } catch {}
+      txUnsub = null;
+    }
+    if (!fb || !currentUser) return;
 
+    allTx = [];
+    loaded = false;
+    txUnsub = fb.onValue(
+      fb.ref(fb.db, getTxPath()),
+      (snap) => {
+        const raw = snap.val() || {};
+        allTx = Object.entries(raw).map(([id, val]) => ({ id, ...val }));
+        loaded = true;
+        render();
+      },
+      (err) => {
+        console.error(err);
+        showToast("Mất kết nối dữ liệu Firebase");
+      }
+    );
+  }
+
+  function updateInspectUI() {
+    const banner = $("inspectBanner");
+    if (!banner) return;
+    if (isInspecting()) {
+      const target = getViewingUser();
+      const name = target ? (target.displayName || target.username) : "Thủ quỹ";
+      $("inspectTargetName").textContent = name;
+      banner.classList.remove("hidden");
+    } else {
+      banner.classList.add("hidden");
+    }
+    updateFabForTab();
+  }
+
+  function startInspecting(uid) {
+    if (!isAdmin() || !uid) return;
+    viewingUid = uid;
+    closeAllSwipes();
+    closeInspectModal();
+    updateInspectUI();
+    attachTxListener();
+    switchTab("overview");
+    const target = getViewingUser();
+    showToast(`Đang xem sổ của ${target ? (target.displayName || target.username) : "Thủ quỹ"}`);
+  }
+
+  function stopInspecting(notify = true) {
+    if (!viewingUid) return;
+    viewingUid = null;
+    closeAllSwipes();
+    updateInspectUI();
+    attachTxListener();
+    if (notify) showToast("Đã quay lại sổ quỹ của bạn");
+  }
+
+  function openInspectModal() {
+    if (!isAdmin()) return;
+    renderInspectList();
+    $("inspectModal").classList.add("open");
+    $("inspectModal").setAttribute("aria-hidden", "false");
+  }
+
+  function closeInspectModal() {
+    $("inspectModal").classList.remove("open");
+    $("inspectModal").setAttribute("aria-hidden", "true");
+  }
+
+  function renderInspectList() {
+    const treasurers = allUsers.filter((u) => u.role === "treasurer");
+    if (!treasurers.length) {
+      $("inspectList").innerHTML = `
+        <div class="empty-state">
+          <div class="empty-title">Chưa có tài khoản Thủ quỹ</div>
+          <div class="empty-sub">Vào mục Quản lý phân quyền tài khoản để cấp quyền Thủ quỹ cho thành viên</div>
+        </div>
+      `;
+      return;
+    }
+
+    const backRow = isInspecting()
+      ? `<button type="button" class="inspect-user-btn" data-inspect-uid="__self__">
+           <div class="inspect-avatar">↩</div>
+           <div class="user-row-info">
+             <strong>Quay lại sổ quỹ của tôi</strong>
+             <small>Thoát chế độ xem Thủ quỹ</small>
+           </div>
+         </button>`
+      : "";
+
+    const rows = treasurers
+      .map((u) => {
+        const name = u.displayName || u.username || "Thủ quỹ";
+        const avatarHtml = u.avatar
+          ? `<img src="${u.avatar}" alt="${esc(name)}" />`
+          : esc(getNameInitial(name));
+        const active = viewingUid === u.uid;
+        return `
+          <button type="button" class="inspect-user-btn ${active ? "active" : ""}" data-inspect-uid="${esc(u.uid)}">
+            <div class="inspect-avatar">${avatarHtml}</div>
+            <div class="user-row-info">
+              <strong>${esc(name)}</strong>
+              <small>@${esc(u.username || extractShortUsername(u.email))}</small>
+            </div>
+            <span class="role-badge role-treasurer">${active ? "Đang xem" : "Xem sổ ›"}</span>
+          </button>
+        `;
+      })
+      .join("");
+
+    $("inspectList").innerHTML = backRow + rows;
+  }
   async function updateUserRole(uid, newRole) {
     if (!isAdmin() || !fb) return;
     if (!["admin", "treasurer", "member"].includes(newRole)) return;
@@ -728,7 +848,7 @@
   function updateFabForTab() {
     const fab = $("fabAdd");
     fab.classList.remove("hidden", "fab-in", "fab-out");
-    if (activeTab === "more" || !canManage()) {
+    if (activeTab === "more" || !canEditTx()) {
       fab.classList.add("hidden");
     } else if (activeTab === "expense") {
       fab.classList.add("fab-out");
@@ -875,7 +995,7 @@
       ? `<button type="button" class="tx-receipt-btn" data-view-receipt="${esc(tx.id)}" title="Xem ảnh hóa đơn" aria-label="Xem ảnh hóa đơn">${RECEIPT_ICON_SVG}</button>`
       : "";
 
-    const actionsHtml = canManage()
+    const actionsHtml = canEditTx()
       ? `<div class="tx-swipe-actions">
            <button type="button" class="swipe-btn swipe-edit" data-swipe-edit="${esc(tx.id)}">${EDIT_SVG}<span>Sửa</span></button>
            <button type="button" class="swipe-btn swipe-del" data-swipe-del="${esc(tx.id)}">${TRASH_SVG}<span>Xóa</span></button>
@@ -942,7 +1062,7 @@
       }
     }[kind];
 
-    const btnHtml = canManage()
+    const btnHtml = canEditTx()
       ? `<button type="button" class="empty-cta ${cfg.cls}" data-empty-add="${cfg.addType}">${cfg.ctaIcon}<span>${cfg.cta}</span></button>`
       : "";
 
@@ -1107,7 +1227,7 @@
     let mode = null;
 
     document.addEventListener("touchstart", (e) => {
-      if (!canManage()) return;
+      if (!canEditTx()) return;
       const wrap = e.target.closest(".tx-swipe-wrap");
       if (!wrap) {
         if (!e.target.closest(".swipe-btn")) closeAllSwipes();
@@ -1200,7 +1320,7 @@
       $("detailReceiptBox").classList.add("hidden");
     }
 
-    $("detailActions").classList.toggle("hidden", !canManage());
+    $("detailActions").classList.toggle("hidden", !canEditTx());
 
     $("detailModal").classList.add("open");
     $("detailModal").setAttribute("aria-hidden", "false");
@@ -1214,7 +1334,7 @@
 
   /* ===== XÁC NHẬN XÓA ===== */
   function openConfirmDelete(tx) {
-    if (!canManage()) return;
+    if (!canEditTx()) return;
     pendingDeleteTx = tx;
     const sign = tx.type === "income" ? "+" : "-";
     $("confirmDesc").textContent = `"${tx.title}" (${sign}${fmtMoney(tx.amount)}) sẽ bị xóa khỏi quỹ khoa.`;
@@ -1229,7 +1349,7 @@
   }
 
   async function confirmDeleteTransaction() {
-    if (!pendingDeleteTx || !fb || !canManage()) return;
+    if (!pendingDeleteTx || !fb || !canEditTx()) return;
     const id = pendingDeleteTx.id;
     try {
       await fb.remove(fb.ref(fb.db, `${getTxPath()}/${id}`));
@@ -1878,7 +1998,7 @@
   }
 
   function openModal(type = "income", editTx = null) {
-    if (!canManage()) return showToast("Tài khoản chỉ có quyền xem");
+    if (!canEditTx()) return showToast(isInspecting() ? "Đang ở chế độ chỉ xem sổ Thủ quỹ" : "Tài khoản chỉ có quyền xem");
     $("receiptFileInput").value = "";
     renderFormPresets();
 
@@ -1918,7 +2038,7 @@
 
   async function saveTransaction(e) {
     e.preventDefault();
-    if (!fb || !canManage()) return showToast("Bạn không có quyền thực hiện");
+    if (!fb || !canEditTx()) return showToast("Bạn không có quyền thực hiện");
 
     const amount = parseDigits($("txAmount").value);
     const title = $("txTitle").value.trim();
@@ -2099,6 +2219,22 @@
     };
     $("btnCloseUsersModal").addEventListener("click", closeUsersModal);
     bindBackdropClose("usersModal", closeUsersModal);
+	// Admin xem sổ thu/chi của Thủ quỹ
+    $("btnOpenInspectModal").addEventListener("click", openInspectModal);
+    $("btnCloseInspectModal").addEventListener("click", closeInspectModal);
+    bindBackdropClose("inspectModal", closeInspectModal);
+    $("btnExitInspect").addEventListener("click", () => stopInspecting(true));
+    $("inspectList").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-inspect-uid]");
+      if (!btn) return;
+      const uid = btn.dataset.inspectUid;
+      if (uid === "__self__") {
+        closeInspectModal();
+        stopInspecting(true);
+      } else {
+        startInspecting(uid);
+      }
+    });
     $("usersList").addEventListener("change", (e) => {
       const sel = e.target.closest("[data-user-role]");
       if (!sel) return;
