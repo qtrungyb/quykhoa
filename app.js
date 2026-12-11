@@ -6,7 +6,8 @@
   const getTxPath = () => `${DB_ACCOUNTS_PATH}/${getActiveAccountUid()}/transactions`;
   const getPresetsPath = () => `${DB_ACCOUNTS_PATH}/${currentUser.uid}/presets`;
   const getPrefsPath = () => `${DB_ACCOUNTS_PATH}/${currentUser.uid}/prefs`;
-
+  const getLockedMonthsPath = () => `${DB_ACCOUNTS_PATH}/${getActiveAccountUid()}/lockedMonths`;
+  const MAX_RECEIPTS = 3;
   const ROLE_LABELS = {
     admin: "Admin",
     treasurer: "Thủ quỹ",
@@ -65,14 +66,17 @@
   const RECEIPT_ICON_SVG = '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>';
   const EDIT_SVG = '<svg viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>';
   const TRASH_SVG = '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
-
+  const LOCK_SVG = '<svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
   let fb = null;
   let allTx = [];
   let allUsers = [];
   let loaded = false;
   let presets = cloneDefaultPresets();
   let unsubs = [];
+  let usersUnsub = null;
   let txUnsub = null;
+  let lockedUnsub = null;
+  let lockedMonths = {};
   let viewingUid = null;
   // Trạng thái tài khoản
   let authMode = "login"; // "login" | "register"
@@ -97,7 +101,9 @@
   let modalType = "income";
   let presetManageType = "income";
   let selectedCategory = "";
-  let currentReceiptData = "";
+  let currentReceiptList = [];
+  let lightboxImages = [];
+  let lightboxIndex = 0;
   let profileAvatarDraft = "";
   let currentDetailTx = null;
   let pendingDeleteTx = null;
@@ -127,6 +133,8 @@
   const isInspecting = () => Boolean(viewingUid && currentUser && viewingUid !== currentUser.uid);
   const canEditTx = () => canManage() && !isInspecting();
   const getViewingUser = () => (isInspecting() ? allUsers.find((u) => u.uid === viewingUid) : null);
+  const isMonthLocked = (ym = selectedMonth) => Boolean(lockedMonths && lockedMonths[ym]);
+  const canEditMonth = (ym = selectedMonth) => canEditTx() && !isMonthLocked(ym);
   /* ===== ĐỊNH DẠNG ===== */
   const fmtMoney = (n) => new Intl.NumberFormat("vi-VN").format(Math.round(n || 0)) + " ₫";
   const fmtSigned = (n) => (n > 0 ? "+" : n < 0 ? "-" : "") + fmtMoney(Math.abs(n));
@@ -198,6 +206,148 @@
 
   function parseDigits(val) {
     return Number(String(val || "").replace(/[^\d]/g, "")) || 0;
+  }
+  /* ===== ĐỌC DANH SÁCH ẢNH HÓA ĐƠN (TƯƠNG THÍCH DỮ LIỆU CŨ & MỚI) ===== */
+  function getTxReceipts(tx) {
+    if (!tx) return [];
+    if (Array.isArray(tx.receipts)) return tx.receipts.filter(Boolean);
+    if (tx.receipt) return [tx.receipt];
+    return [];
+  }
+
+  /* ===== TÍNH NHẨM TRỰC TIẾP TRONG Ô SỐ TIỀN ===== */
+  const CALC_OP_REGEX = /[+\-−*×/÷xX]/;
+
+  function hasMathOperator(str) {
+    return CALC_OP_REGEX.test(String(str || ""));
+  }
+
+  function evaluateAmountExpr(raw) {
+    const cleaned = String(raw || "")
+      .replace(/\./g, "")
+      .replace(/\s+/g, "")
+      .replace(/[×xX]/g, "*")
+      .replace(/÷/g, "/")
+      .replace(/−/g, "-");
+
+    const tokens = cleaned.match(/\d+|[+\-*/]/g);
+    if (!tokens || !tokens.length) return null;
+
+    // Bỏ phép tính còn dang dở ở cuối khi đang gõ
+    const expr = [...tokens];
+    while (expr.length && /^[+\-*/]$/.test(expr[expr.length - 1])) expr.pop();
+    if (!expr.length || /^[+\-*/]$/.test(expr[0])) return null;
+
+    // Bước 1: nhân / chia trước
+    const stack = [Number(expr[0])];
+    for (let i = 1; i < expr.length; i += 2) {
+      const op = expr[i];
+      const next = Number(expr[i + 1]);
+      if (!Number.isFinite(next)) return null;
+      if (op === "*") {
+        stack[stack.length - 1] *= next;
+      } else if (op === "/") {
+        if (next === 0) return null;
+        stack[stack.length - 1] /= next;
+      } else {
+        stack.push(op, next);
+      }
+    }
+
+    // Bước 2: cộng / trừ
+    let res = stack[0];
+    for (let i = 1; i < stack.length; i += 2) {
+      res = stack[i] === "+" ? res + stack[i + 1] : res - stack[i + 1];
+    }
+    if (!Number.isFinite(res)) return null;
+    return Math.round(res);
+  }
+
+  function formatAmountExpr(raw) {
+    const cleaned = String(raw || "")
+      .replace(/\./g, "")
+      .replace(/[×xX*]/g, "×")
+      .replace(/[/÷]/g, "÷")
+      .replace(/[-−]/g, "−")
+      .replace(/[^\d+−×÷]/g, "");
+
+    const tokens = cleaned.match(/\d+|[+−×÷]/g);
+    if (!tokens) return "";
+
+    const norm = [];
+    for (const tk of tokens) {
+      const isOp = /^[+−×÷]$/.test(tk);
+      if (isOp) {
+        if (!norm.length) continue;
+        if (/^[+−×÷]$/.test(norm[norm.length - 1])) {
+          norm[norm.length - 1] = tk; // Đổi phép tính cuối nếu bấm liên tiếp
+        } else {
+          norm.push(tk);
+        }
+      } else {
+        norm.push(new Intl.NumberFormat("vi-VN").format(Number(tk)));
+      }
+    }
+
+    let out = "";
+    norm.forEach((tk, idx) => {
+      if (idx === 0) out += tk;
+      else if (/^[+−×÷]$/.test(tk)) out += ` ${tk}`;
+      else out += ` ${tk}`;
+    });
+    return out;
+  }
+
+  function updateCalcPreview() {
+    const preview = $("calcPreview");
+    if (!preview) return;
+    const raw = $("txAmount").value;
+    if (!hasMathOperator(raw)) {
+      preview.classList.add("hidden");
+      return;
+    }
+    const val = evaluateAmountExpr(raw);
+    if (val === null) {
+      preview.textContent = "Phép tính lỗi";
+      preview.classList.remove("hidden");
+    } else if (val < 0) {
+      preview.textContent = "Kết quả âm";
+      preview.classList.remove("hidden");
+    } else {
+      preview.textContent = `= ${fmtMoney(val)}`;
+      preview.classList.remove("hidden");
+    }
+  }
+
+  function commitAmountCalc(silent = false) {
+    const inp = $("txAmount");
+    const raw = inp.value;
+    if (!hasMathOperator(raw)) {
+      updateCalcPreview();
+      return true;
+    }
+    const val = evaluateAmountExpr(raw);
+    if (val === null || val <= 0) {
+      if (!silent) showToast("Phép tính không hợp lệ hoặc ≤ 0");
+      return false;
+    }
+    inp.value = new Intl.NumberFormat("vi-VN").format(val);
+    updateCalcPreview();
+    syncAmountChips();
+    return true;
+  }
+
+  function insertCalcOp(op) {
+    const inp = $("txAmount");
+    const cur = inp.value.trim();
+    if (!cur) {
+      inp.focus();
+      return;
+    }
+    inp.value = formatAmountExpr(cur + op);
+    updateCalcPreview();
+    syncAmountChips();
+    inp.focus();
   }
   /* ===== HIỆU ỨNG SỐ NHẢY MƯỢT ===== */
   function cancelNumberAnim(el) {
@@ -307,18 +457,13 @@
       return { uid: user.uid, ...snap.val() };
     }
 
-    // Kiểm tra xem đã có tài khoản Admin nào chưa -> tài khoản đầu tiên tự lên Admin
-    const allSnap = await fb.get(fb.ref(fb.db, DB_USERS_PATH));
-    const existing = allSnap.val() || {};
-    const hasAdmin = Object.values(existing).some((u) => u && u.role === "admin");
-
     const username = extractShortUsername(user.email);
     const displayName = (explicitName || user.displayName || username).trim();
     const profile = {
       username,
       email: user.email || `${username}@${AUTH_DOMAIN}`,
       displayName,
-      role: hasAdmin ? "treasurer" : "admin",
+      role: "treasurer",
       createdAt: Date.now()
     };
     await fb.set(userRef, profile);
@@ -379,9 +524,17 @@
   }
 
   function detachDataListeners() {
-    if (txUnsub) {
+    if (usersUnsub) {
+      try { usersUnsub(); } catch {}
+      usersUnsub = null;
+    }
+	if (txUnsub) {
       try { txUnsub(); } catch {}
       txUnsub = null;
+    }
+	if (lockedUnsub) {
+      try { lockedUnsub(); } catch {}
+      lockedUnsub = null;
     }
 	while (unsubs.length) {
       const fn = unsubs.pop();
@@ -409,7 +562,34 @@
 	$("btnHeroReport").classList.toggle("hidden", !canManage());
     updateFabForTab();
   }
+  function syncAdminUsersListener() {
+    if (!fb || !currentUser || !isAdmin()) {
+      if (usersUnsub) {
+        try { usersUnsub(); } catch {}
+        usersUnsub = null;
+      }
+      allUsers = [];
+      return;
+    }
+    if (usersUnsub) return;
 
+    usersUnsub = fb.onValue(fb.ref(fb.db, DB_USERS_PATH), (snap) => {
+      const raw = snap.val() || {};
+      allUsers = Object.entries(raw)
+        .map(([uid, val]) => ({ uid, ...val }))
+        .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      $("usersCountMeta").textContent = `${allUsers.length} tài khoản đã đăng ký`;
+      const treasurers = allUsers.filter((u) => u.role === "treasurer");
+      if ($("inspectCountMeta")) {
+        $("inspectCountMeta").textContent = treasurers.length
+          ? `${treasurers.length} tài khoản Thủ quỹ`
+          : "Chưa có tài khoản Thủ quỹ nào";
+      }
+      if ($("usersModal").classList.contains("open")) renderUsersList();
+      if ($("inspectModal") && $("inspectModal").classList.contains("open")) renderInspectList();
+      if (typeof updateInspectUI === "function") updateInspectUI();
+    });
+  }
   async function onSignedIn(user) {
     $("authSplash").classList.add("hidden");
 	currentUser = user;
@@ -432,6 +612,8 @@
     applyRolePermissionsUI();
     detachDataListeners();
 	viewingUid = null;
+	lockedMonths = {};
+    updateLockUI();
     updateInspectUI();
 	allTx = [];
     presets = cloneDefaultPresets();
@@ -444,29 +626,13 @@
           currentProfile = { uid: user.uid, ...snap.val() };
           if (!isAdmin() && viewingUid) stopInspecting(false);
 		  applyRolePermissionsUI();
+		  syncAdminUsersListener();
           render();
         }
       })
     );
 
-    // Lắng nghe danh sách toàn bộ tài khoản (phục vụ Admin phân quyền)
-    unsubs.push(
-      fb.onValue(fb.ref(fb.db, DB_USERS_PATH), (snap) => {
-        const raw = snap.val() || {};
-        allUsers = Object.entries(raw)
-          .map(([uid, val]) => ({ uid, ...val }))
-          .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-        $("usersCountMeta").textContent = `${allUsers.length} tài khoản đã đăng ký`;
-        if ($("usersModal").classList.contains("open")) renderUsersList();
-		const treasurers = allUsers.filter((u) => u.role === "treasurer");
-        $("inspectCountMeta").textContent = treasurers.length
-          ? `${treasurers.length} tài khoản Thủ quỹ`
-          : "Chưa có tài khoản Thủ quỹ nào";
-        if ($("inspectModal").classList.contains("open")) renderInspectList();
-        updateInspectUI();
-      })
-    );
-
+    syncAdminUsersListener();
     // Lắng nghe giao dịch theo tài khoản đang xem
     attachTxListener();
 
@@ -498,6 +664,8 @@
     allUsers = [];
     loaded = false;
 	viewingUid = null;
+	lockedMonths = {};
+	updateLockUI();
     updateInspectUI();
 	lastHeroVals = { balance: null, income: null, expense: null };
     closeAllModals();
@@ -576,7 +744,17 @@
       txUnsub = null;
     }
     if (!fb || !currentUser) return;
-
+	if (lockedUnsub) {
+      try { lockedUnsub(); } catch {}
+      lockedUnsub = null;
+    }
+    lockedMonths = {};
+    lockedUnsub = fb.onValue(fb.ref(fb.db, getLockedMonthsPath()), (snap) => {
+      lockedMonths = snap.val() || {};
+      updateLockUI();
+      if ($("monthPickerModal").classList.contains("open")) renderMonthPicker();
+      if (loaded) render();
+    });
     allTx = [];
     loaded = false;
     txUnsub = fb.onValue(
@@ -593,7 +771,51 @@
       }
     );
   }
+  /* ===== KHÓA / MỞ KHÓA SỔ THÁNG ===== */
+  function updateLockUI() {
+    const locked = isMonthLocked(selectedMonth);
+    const [y, m] = selectedMonth.split("-");
+    const labelMonth = `T${Number(m)}/${y}`;
 
+    if ($("monthLockIco")) {
+      $("monthLockIco").classList.toggle("hidden", !locked);
+    }
+    if ($("lockedBanner")) {
+      $("lockedBanner").classList.toggle("hidden", !locked || activeTab === "more");
+      $("lockedBannerText").textContent = `Tháng ${Number(m)}/${y} đã khóa sổ (chỉ xem)`;
+    }
+    if ($("btnUnlockBanner")) {
+      $("btnUnlockBanner").classList.toggle("hidden", !canEditTx());
+    }
+    if ($("btnToggleLockMenu")) {
+      $("btnToggleLockMenu").classList.toggle("hidden", !canEditTx());
+      $("lockMenuTitle").textContent = locked ? `Mở khóa sổ ${labelMonth}` : `Khóa sổ tháng ${labelMonth}`;
+      $("lockMenuMeta").textContent = locked
+        ? "Đang khóa — bấm để mở khóa chỉnh sửa lại"
+        : "Chống sửa/xóa nhầm tháng đã chốt báo cáo";
+    }
+    updateFabForTab();
+  }
+
+  async function toggleMonthLock(ym = selectedMonth) {
+    if (!fb || !canEditTx()) return showToast("Bạn không có quyền khóa sổ");
+    const locked = isMonthLocked(ym);
+    const [y, m] = ym.split("-");
+    try {
+      const ref = fb.ref(fb.db, `${getLockedMonthsPath()}/${ym}`);
+      if (locked) {
+        await fb.remove(ref);
+        showToast(`Đã mở khóa sổ Tháng ${Number(m)}/${y}`);
+      } else {
+        await fb.set(ref, true);
+        closeAllSwipes();
+        showToast(`Đã khóa sổ Tháng ${Number(m)}/${y}`);
+      }
+    } catch (err) {
+      console.error(err);
+      showToast("Không thể thay đổi trạng thái khóa sổ");
+    }
+  }
   function updateInspectUI() {
     const banner = $("inspectBanner");
     if (!banner) return;
@@ -848,7 +1070,7 @@
   function updateFabForTab() {
     const fab = $("fabAdd");
     fab.classList.remove("hidden", "fab-in", "fab-out");
-    if (activeTab === "more" || !canEditTx()) {
+    if (activeTab === "more" || !canEditMonth(selectedMonth)) {
       fab.classList.add("hidden");
     } else if (activeTab === "expense") {
       fab.classList.add("fab-out");
@@ -880,7 +1102,8 @@
 	$("topbar").setAttribute("data-tab", tab);
     $("monthBar").classList.toggle("hidden", tab === "more");
 	$("avatarMenuWrap").classList.toggle("hidden", tab !== "overview");
-    updateFabForTab();
+    updateLockUI();
+	updateFabForTab();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -925,14 +1148,23 @@
       const isSelected = ym === selectedMonth;
       const isToday = ym === todayYm;
       const hasData = monthsWithData.has(ym);
+      const locked = isMonthLocked(ym);
       html += `
         <button type="button" class="mp-item ${isSelected ? "active" : ""} ${isToday ? "is-today" : ""}" data-pick-month="${ym}">
+          ${locked ? `<span class="mp-lock-ico">${LOCK_SVG}</span>` : ""}
           Tháng ${m}
           ${hasData ? '<span class="mp-dot"></span>' : ""}
         </button>
       `;
     }
     $("monthPickerGrid").innerHTML = html;
+	const lockBtn = $("btnPickerToggleLock");
+    if (lockBtn) {
+      lockBtn.classList.toggle("hidden", !canEditTx());
+      const [sy, sm] = selectedMonth.split("-");
+      const isSelLocked = isMonthLocked(selectedMonth);
+      lockBtn.textContent = isSelLocked ? `Mở khóa T${Number(sm)}/${sy}` : `Khóa T${Number(sm)}/${sy}`;
+    }
   }
   /* ===== TÍNH TOÁN DỮ LIỆU ===== */
   function getMonthData(targetMonth = selectedMonth) {
@@ -991,11 +1223,12 @@
     const metaParts = hideDate ? [catTag, tx.note] : [fmtShortDate(tx.date), catTag, tx.note];
     const meta = metaParts.filter(Boolean).join(" · ");
 
-    const receiptBtn = tx.receipt
-      ? `<button type="button" class="tx-receipt-btn" data-view-receipt="${esc(tx.id)}" title="Xem ảnh hóa đơn" aria-label="Xem ảnh hóa đơn">${RECEIPT_ICON_SVG}</button>`
+    const receipts = getTxReceipts(tx);
+    const receiptBtn = receipts.length
+      ? `<button type="button" class="tx-receipt-btn" data-view-receipt="${esc(tx.id)}" title="Xem ảnh hóa đơn" aria-label="Xem ảnh hóa đơn">${RECEIPT_ICON_SVG}${receipts.length > 1 ? `<span class="tx-receipt-count">${receipts.length}</span>` : ""}</button>`
       : "";
 
-    const actionsHtml = canEditTx()
+    const actionsHtml = canEditMonth((tx.date || "").slice(0, 7))
       ? `<div class="tx-swipe-actions">
            <button type="button" class="swipe-btn swipe-edit" data-swipe-edit="${esc(tx.id)}">${EDIT_SVG}<span>Sửa</span></button>
            <button type="button" class="swipe-btn swipe-del" data-swipe-del="${esc(tx.id)}">${TRASH_SVG}<span>Xóa</span></button>
@@ -1062,7 +1295,7 @@
       }
     }[kind];
 
-    const btnHtml = canEditTx()
+    const btnHtml = canEditMonth(selectedMonth)
       ? `<button type="button" class="empty-cta ${cfg.cls}" data-empty-add="${cfg.addType}">${cfg.ctaIcon}<span>${cfg.cta}</span></button>`
       : "";
 
@@ -1150,6 +1383,7 @@
   function render() {
     const [y, m] = selectedMonth.split("-");
     $("monthLabel").textContent = `T${Number(m)}/${y}`;
+	updateLockUI();
 
     if (!loaded) return;
 
@@ -1196,7 +1430,7 @@
       ? filteredOut.map((tx) => renderTxItem(tx, false)).join("")
       : renderEmptyState("expense", Boolean(searchOut.trim()));
 
-    const totalReceipts = allTx.filter((t) => Boolean(t.receipt)).length;
+    const totalReceipts = allTx.reduce((sum, t) => sum + getTxReceipts(t).length, 0);
     $("gallerySummary").textContent = totalReceipts
       ? `Hiện có ${totalReceipts} ảnh hóa đơn đã lưu`
       : "Chưa có ảnh hóa đơn nào";
@@ -1227,7 +1461,7 @@
     let mode = null;
 
     document.addEventListener("touchstart", (e) => {
-      if (!canEditTx()) return;
+      if (!canEditMonth(selectedMonth)) return;
       const wrap = e.target.closest(".tx-swipe-wrap");
       if (!wrap) {
         if (!e.target.closest(".swipe-btn")) closeAllSwipes();
@@ -1312,16 +1546,20 @@
     $("detailAuthorRow").classList.toggle("hidden", !tx.createdByName);
     if (tx.createdByName) $("detailAuthor").textContent = tx.createdByName;
 
-    if (tx.receipt) {
-      $("detailReceiptImg").src = tx.receipt;
+    const receipts = getTxReceipts(tx);
+    if (receipts.length) {
+      const grid = $("detailReceiptGrid");
+      grid.className = `detail-receipt-grid count-${Math.min(3, receipts.length)}`;
+      grid.innerHTML = receipts
+        .map((src, i) => `<img src="${src}" alt="Ảnh hóa đơn ${i + 1}" data-detail-img="${i}" />`)
+        .join("");
       $("detailReceiptBox").classList.remove("hidden");
     } else {
-      $("detailReceiptImg").src = "";
+      $("detailReceiptGrid").innerHTML = "";
       $("detailReceiptBox").classList.add("hidden");
     }
 
-    $("detailActions").classList.toggle("hidden", !canEditTx());
-
+    $("detailActions").classList.toggle("hidden", !canEditMonth((tx.date || "").slice(0, 7)));
     $("detailModal").classList.add("open");
     $("detailModal").setAttribute("aria-hidden", "false");
   }
@@ -1334,7 +1572,7 @@
 
   /* ===== XÁC NHẬN XÓA ===== */
   function openConfirmDelete(tx) {
-    if (!canEditTx()) return;
+    if (!canEditMonth((tx.date || "").slice(0, 7))) return showToast("Tháng này đã khóa sổ");
     pendingDeleteTx = tx;
     const sign = tx.type === "income" ? "+" : "-";
     $("confirmDesc").textContent = `"${tx.title}" (${sign}${fmtMoney(tx.amount)}) sẽ bị xóa khỏi quỹ khoa.`;
@@ -1349,7 +1587,7 @@
   }
 
   async function confirmDeleteTransaction() {
-    if (!pendingDeleteTx || !fb || !canEditTx()) return;
+    if (!pendingDeleteTx || !fb || !canEditMonth((pendingDeleteTx.date || "").slice(0, 7))) return showToast("Tháng này đã khóa sổ");
     const id = pendingDeleteTx.id;
     try {
       await fb.remove(fb.ref(fb.db, `${getTxPath()}/${id}`));
@@ -1439,7 +1677,7 @@
     $("galleryMonthLabel").textContent = `Tháng ${Number(m)}/${y}`;
 
     const items = allTx
-      .filter((t) => t.receipt && (t.date || "").slice(0, 7) === galleryMonth)
+      .filter((t) => getTxReceipts(t).length > 0 && (t.date || "").slice(0, 7) === galleryMonth)
       .sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.createdAt || 0) - (a.createdAt || 0));
 
     if (!items.length) {
@@ -1450,9 +1688,13 @@
     $("galleryGrid").innerHTML = items
       .map((tx) => {
         const isIn = tx.type === "income";
+        const receipts = getTxReceipts(tx);
         return `
           <button type="button" class="gallery-card" data-gallery-tx="${esc(tx.id)}">
-            <img src="${tx.receipt}" alt="${esc(tx.title)}" loading="lazy" />
+            <div class="gallery-img-wrap">
+              <img src="${receipts[0]}" alt="${esc(tx.title)}" loading="lazy" />
+              ${receipts.length > 1 ? `<span class="gallery-multi-badge">${receipts.length} ảnh</span>` : ""}
+            </div>
             <div class="gallery-info">
               <div class="gallery-title">${esc(tx.title)}</div>
               <div class="gallery-sub">
@@ -1794,22 +2036,62 @@
   }
 
   function updateReceiptFormUI() {
-    if (currentReceiptData) {
-      $("receiptPreviewThumb").src = currentReceiptData;
-      $("receiptPreviewWrap").classList.remove("hidden");
-      $("btnPickReceipt").classList.add("hidden");
+    const grid = $("receiptGrid");
+    const count = currentReceiptList.length;
+
+    if ($("receiptCountHint")) {
+      $("receiptCountHint").textContent = `(${count}/${MAX_RECEIPTS} ảnh)`;
+    }
+
+    if (count > 0) {
+      grid.innerHTML = currentReceiptList
+        .map(
+          (src, idx) => `
+            <div class="receipt-thumb-card">
+              <img src="${src}" alt="Ảnh hóa đơn ${idx + 1}" data-zoom-receipt="${idx}" />
+              <button type="button" class="receipt-thumb-del" data-rm-receipt="${idx}" aria-label="Gỡ ảnh">×</button>
+            </div>
+          `
+        )
+        .join("");
+      grid.classList.remove("hidden");
     } else {
-      $("receiptPreviewThumb").src = "";
-      $("receiptPreviewWrap").classList.add("hidden");
-      $("btnPickReceipt").classList.remove("hidden");
+      grid.innerHTML = "";
+      grid.classList.add("hidden");
+    }
+
+    $("btnPickReceipt").classList.toggle("hidden", count >= MAX_RECEIPTS);
+    $("receiptPickLabel").textContent = count > 0
+      ? `Thêm ảnh hóa đơn (${count}/${MAX_RECEIPTS})`
+      : "Chọn hoặc chụp ảnh hóa đơn";
+  }
+
+  function renderLightbox() {
+    if (!lightboxImages.length) return;
+    $("lightboxImg").src = lightboxImages[lightboxIndex];
+    const multi = lightboxImages.length > 1;
+    $("btnLightboxPrev").classList.toggle("hidden", !multi);
+    $("btnLightboxNext").classList.toggle("hidden", !multi);
+    $("lightboxCounter").classList.toggle("hidden", !multi);
+    if (multi) {
+      $("lightboxCounter").textContent = `${lightboxIndex + 1} / ${lightboxImages.length}`;
     }
   }
 
-  function openLightbox(src, title = "Ảnh hóa đơn", sub = "") {
-    if (!src) return;
+  function stepLightbox(delta) {
+    if (lightboxImages.length <= 1) return;
+    lightboxIndex = (lightboxIndex + delta + lightboxImages.length) % lightboxImages.length;
+    renderLightbox();
+  }
+
+  function openLightbox(srcOrList, title = "Ảnh hóa đơn", sub = "", startIdx = 0) {
+    const list = Array.isArray(srcOrList) ? srcOrList.filter(Boolean) : (srcOrList ? [srcOrList] : []);
+    if (!list.length) return;
+    lightboxImages = list;
+    lightboxIndex = Math.max(0, Math.min(startIdx, list.length - 1));
     $("lightboxTitle").textContent = title;
     $("lightboxSub").textContent = sub;
-    $("lightboxImg").src = src;
+    renderLightbox();
     $("receiptLightbox").classList.add("open");
     $("receiptLightbox").setAttribute("aria-hidden", "false");
   }
@@ -1817,6 +2099,8 @@
   function closeLightbox() {
     $("receiptLightbox").classList.remove("open");
     $("receiptLightbox").setAttribute("aria-hidden", "true");
+    lightboxImages = [];
+    lightboxIndex = 0;
   }
   /* ===== CẬP NHẬT HỌ TÊN & ẢNH ĐẠI DIỆN AVATAR ===== */
   function compressAvatarImage(file) {
@@ -1966,7 +2250,8 @@
   }
   /* ===== MODAL THÊM / SỬA GIAO DỊCH ===== */
   function syncAmountChips() {
-    const current = parseDigits($("txAmount").value);
+    const raw = $("txAmount").value;
+    const current = hasMathOperator(raw) ? 0 : parseDigits(raw);
     $("amountChips").querySelectorAll(".chip").forEach((btn) => {
       btn.classList.toggle("active", Number(btn.dataset.amount) === current);
     });
@@ -1999,7 +2284,9 @@
 
   function openModal(type = "income", editTx = null) {
     if (!canEditTx()) return showToast(isInspecting() ? "Đang ở chế độ chỉ xem sổ Thủ quỹ" : "Tài khoản chỉ có quyền xem");
-    $("receiptFileInput").value = "";
+    const targetYm = editTx ? (editTx.date || "").slice(0, 7) : selectedMonth;
+    if (isMonthLocked(targetYm)) return showToast("Tháng này đã khóa sổ, hãy mở khóa trước");
+	$("receiptFileInput").value = "";
     renderFormPresets();
 
     if (editTx) {
@@ -2007,7 +2294,7 @@
       $("txId").value = editTx.id;
       selectedCategory = editTx.category || "";
       setModalType(editTx.type);
-      currentReceiptData = editTx.receipt || "";
+      currentReceiptList = [...getTxReceipts(editTx)];
       $("txAmount").value = new Intl.NumberFormat("vi-VN").format(editTx.amount || 0);
       $("txTitle").value = editTx.title || "";
       $("txDate").value = editTx.date || defaultDateForMonth();
@@ -2016,7 +2303,7 @@
       $("modalTitle").textContent = type === "income" ? "Ghi khoản thu" : "Ghi khoản chi";
       $("txId").value = "";
       selectedCategory = "";
-      currentReceiptData = "";
+      currentReceiptList = [];
       setModalType(type);
       $("txAmount").value = "";
       $("txTitle").value = "";
@@ -2025,6 +2312,7 @@
     }
 
     syncAmountChips();
+	updateCalcPreview();
     updateReceiptFormUI();
     $("txModal").classList.add("open");
     $("txModal").setAttribute("aria-hidden", "false");
@@ -2039,7 +2327,7 @@
   async function saveTransaction(e) {
     e.preventDefault();
     if (!fb || !canEditTx()) return showToast("Bạn không có quyền thực hiện");
-
+	if (!commitAmountCalc(false)) return;
     const amount = parseDigits($("txAmount").value);
     const title = $("txTitle").value.trim();
     const date = $("txDate").value;
@@ -2048,7 +2336,16 @@
 
     if (amount <= 0) return showToast("Nhập số tiền lớn hơn 0");
     if (!title) return showToast("Vui lòng nhập nội dung");
-
+    const targetMonth = (date || "").slice(0, 7);
+    if (isMonthLocked(targetMonth)) {
+      return showToast("Tháng này đã khóa sổ, không thể lưu giao dịch");
+    }
+    if (id) {
+      const oldTx = allTx.find((t) => t.id === id);
+      if (oldTx && isMonthLocked((oldTx.date || "").slice(0, 7))) {
+        return showToast("Giao dịch thuộc tháng đã khóa sổ");
+      }
+    }
     const authorName = (currentProfile && (currentProfile.displayName || currentProfile.username)) || "";
     const payload = {
       type: modalType,
@@ -2057,7 +2354,8 @@
       title,
       date,
       note,
-      receipt: currentReceiptData || null,
+      receipt: null,
+      receipts: currentReceiptList.length ? [...currentReceiptList] : null,
       updatedAt: Date.now(),
       updatedByUid: currentUser ? currentUser.uid : ""
     };
@@ -2267,7 +2565,15 @@
       closeMonthPickerModal();
       render();
     });
-
+	if ($("btnPickerToggleLock")) {
+      $("btnPickerToggleLock").addEventListener("click", () => toggleMonthLock(selectedMonth));
+    }
+    if ($("btnUnlockBanner")) {
+      $("btnUnlockBanner").addEventListener("click", () => toggleMonthLock(selectedMonth));
+    }
+    if ($("btnToggleLockMenu")) {
+      $("btnToggleLockMenu").addEventListener("click", () => toggleMonthLock(selectedMonth));
+    }
     // Thẻ Tổng quỹ
     $("btnToggleEye").addEventListener("click", () => setHideMoney(!hideMoney));
     $("btnFlipToBack").addEventListener("click", () => flipHeroCard(true));
@@ -2432,9 +2738,10 @@
       const card = e.target.closest("[data-gallery-tx]");
       if (!card) return;
       const tx = allTx.find((t) => t.id === card.dataset.galleryTx);
-      if (tx && tx.receipt) {
+      const imgs = getTxReceipts(tx);
+      if (tx && imgs.length) {
         const sub = `${fmtShortDate(tx.date)} · ${tx.type === "income" ? "+" : "-"}${fmtMoney(tx.amount)}`;
-        openLightbox(tx.receipt, tx.title || "Ảnh hóa đơn", sub);
+        openLightbox(imgs, tx.title || "Ảnh hóa đơn", sub, 0);
       }
     });
 
@@ -2504,8 +2811,9 @@
       if (viewBtn) {
         e.stopPropagation();
         const tx = allTx.find((t) => t.id === viewBtn.dataset.viewReceipt);
-        if (tx && tx.receipt) {
-          openLightbox(tx.receipt, tx.title || "Ảnh hóa đơn", fmtShortDate(tx.date));
+        const imgs = getTxReceipts(tx);
+        if (tx && imgs.length) {
+          openLightbox(imgs, tx.title || "Ảnh hóa đơn", fmtShortDate(tx.date), 0);
         }
         return;
       }
@@ -2525,10 +2833,11 @@
     // Popup xem chi tiết
     $("btnCloseDetail").addEventListener("click", closeDetailModal);
     bindBackdropClose("detailModal", closeDetailModal);
-    $("detailReceiptImg").addEventListener("click", () => {
-      if (currentDetailTx && currentDetailTx.receipt) {
-        openLightbox(currentDetailTx.receipt, currentDetailTx.title || "Ảnh hóa đơn", fmtFullDate(currentDetailTx.date));
-      }
+    $("detailReceiptGrid").addEventListener("click", (e) => {
+      const img = e.target.closest("[data-detail-img]");
+      if (!img || !currentDetailTx) return;
+      const imgs = getTxReceipts(currentDetailTx);
+      openLightbox(imgs, currentDetailTx.title || "Ảnh hóa đơn", fmtFullDate(currentDetailTx.date), Number(img.dataset.detailImg) || 0);
     });
     $("btnDetailEdit").addEventListener("click", () => {
       const tx = currentDetailTx;
@@ -2545,32 +2854,56 @@
     bindBackdropClose("confirmModal", closeConfirmDelete);
     $("btnOkConfirm").addEventListener("click", confirmDeleteTransaction);
 
-    // Đính kèm / xem / gỡ ảnh hóa đơn trong form
+    // Đính kèm / xem / gỡ nhiều ảnh hóa đơn trong form (tối đa 3 ảnh)
     $("btnPickReceipt").addEventListener("click", () => $("receiptFileInput").click());
-    $("btnChangeReceipt").addEventListener("click", () => $("receiptFileInput").click());
-    $("receiptPreviewThumb").addEventListener("click", () => openLightbox(currentReceiptData, $("txTitle").value || "Ảnh hóa đơn"));
-    $("btnZoomFormReceipt").addEventListener("click", () => openLightbox(currentReceiptData, $("txTitle").value || "Ảnh hóa đơn"));
-    $("btnRemoveReceipt").addEventListener("click", () => {
-      currentReceiptData = "";
-      $("receiptFileInput").value = "";
-      updateReceiptFormUI();
+    $("receiptGrid").addEventListener("click", (e) => {
+      const rmBtn = e.target.closest("[data-rm-receipt]");
+      if (rmBtn) {
+        const idx = Number(rmBtn.dataset.rmReceipt);
+        currentReceiptList.splice(idx, 1);
+        updateReceiptFormUI();
+        return;
+      }
+      const zoomImg = e.target.closest("[data-zoom-receipt]");
+      if (zoomImg) {
+        openLightbox(currentReceiptList, $("txTitle").value || "Ảnh hóa đơn", "", Number(zoomImg.dataset.zoomReceipt) || 0);
+      }
     });
 
     $("receiptFileInput").addEventListener("change", async (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
+      const files = Array.from((e.target.files || []));
+      if (!files.length) return;
+      const slotsLeft = MAX_RECEIPTS - currentReceiptList.length;
+      if (slotsLeft <= 0) {
+        showToast(`Chỉ đính kèm tối đa ${MAX_RECEIPTS} ảnh`);
+        e.target.value = "";
+        return;
+      }
+      const selectedFiles = files.slice(0, slotsLeft);
+      if (files.length > slotsLeft) {
+        showToast(`Chỉ chọn thêm tối đa ${slotsLeft} ảnh nữa`);
+      }
+
       $("receiptPickLabel").textContent = "Đang xử lý ảnh...";
       try {
-        currentReceiptData = await compressReceiptImage(file);
+        for (const file of selectedFiles) {
+          const dataUrl = await compressReceiptImage(file);
+          currentReceiptList.push(dataUrl);
+        }
         updateReceiptFormUI();
-        showToast("Đã đính kèm ảnh hóa đơn");
+        showToast(`Đã đính kèm ${selectedFiles.length} ảnh hóa đơn`);
       } catch (err) {
         console.error(err);
         showToast("Không đọc được file ảnh");
       } finally {
-        $("receiptPickLabel").textContent = "Chọn hoặc chụp ảnh hóa đơn";
+        e.target.value = "";
+        updateReceiptFormUI();
       }
     });
+
+    // Chuyển ảnh trước / sau trong Lightbox
+    $("btnLightboxPrev").addEventListener("click", (e) => { e.stopPropagation(); stepLightbox(-1); });
+    $("btnLightboxNext").addEventListener("click", (e) => { e.stopPropagation(); stepLightbox(1); });
 
     // Lightbox đóng
     $("btnCloseLightbox").addEventListener("click", closeLightbox);
@@ -2578,12 +2911,18 @@
       if (e.target === $("receiptLightbox") || e.target.classList.contains("lightbox-body")) closeLightbox();
     });
 
-    // Chip gợi ý số tiền & hạng mục trong form
+    // Chip gợi ý số tiền: nếu đang gõ phép tính (kết thúc bằng +, -, ×, ÷) thì nối thêm vào sau
     $("amountChips").addEventListener("click", (e) => {
       const btn = e.target.closest(".chip");
       if (!btn) return;
       const val = Number(btn.dataset.amount) || 0;
-      $("txAmount").value = new Intl.NumberFormat("vi-VN").format(val);
+      const cur = $("txAmount").value.trim();
+      if (/[+−×÷]$/.test(cur)) {
+        $("txAmount").value = formatAmountExpr(cur + String(val));
+      } else {
+        $("txAmount").value = new Intl.NumberFormat("vi-VN").format(val);
+      }
+      updateCalcPreview();
       syncAmountChips();
     });
 
@@ -2608,10 +2947,36 @@
     $("typeOut").addEventListener("click", () => setModalType("expense"));
     $("txForm").addEventListener("submit", saveTransaction);
 
+    // Tính nhẩm trực tiếp trong ô Số tiền
     $("txAmount").addEventListener("input", (e) => {
-      const num = parseDigits(e.target.value);
-      e.target.value = num ? new Intl.NumberFormat("vi-VN").format(num) : "";
+      const raw = e.target.value;
+      if (raw.includes("=")) {
+        e.target.value = raw.replace(/=/g, "");
+        commitAmountCalc(false);
+        return;
+      }
+      e.target.value = formatAmountExpr(raw);
+      updateCalcPreview();
       syncAmountChips();
+    });
+    $("txAmount").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && hasMathOperator($("txAmount").value)) {
+        e.preventDefault();
+        commitAmountCalc(false);
+      }
+    });
+    $("txAmount").addEventListener("blur", () => {
+      if (hasMathOperator($("txAmount").value)) commitAmountCalc(true);
+    });
+    $("calcBar").addEventListener("click", (e) => {
+      const opBtn = e.target.closest("[data-calc-op]");
+      if (opBtn) {
+        insertCalcOp(opBtn.dataset.calcOp);
+        return;
+      }
+      if (e.target.closest("#btnCalcEq") || e.target.closest("#calcPreview")) {
+        commitAmountCalc(false);
+      }
     });
   }
 

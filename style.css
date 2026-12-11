@@ -1590,7 +1590,213 @@ button.menu-row:active { background: var(--surface-soft); }
 }
 .lightbox-body { flex: 1; display: grid; place-items: center; padding: 12px 16px 24px; overflow: auto; }
 .lightbox-body img { max-width: 100%; max-height: 82vh; border-radius: 12px; object-fit: contain; }
+/* ===== KHÓA SỔ THÁNG, TÍNH NHẨM SỐ TIỀN & NHIỀU ẢNH HÓA ĐƠN ===== */
+.month-lock-ico {
+  display: inline-grid;
+  place-items: center;
+  color: #d97706;
+  margin-left: 2px;
+}
+.month-lock-ico svg { width: 13px; height: 13px; stroke-width: 2.2; }
 
+.locked-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(245, 158, 11, 0.13);
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  color: var(--text);
+  border-radius: 14px;
+  padding: 9px 12px;
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+.locked-banner svg { color: #d97706; }
+.locked-unlock-btn {
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: #d97706;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.locked-unlock-btn:active { transform: scale(0.94); }
+
+.mp-lock-ico {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  color: #d97706;
+  display: grid;
+  place-items: center;
+}
+.mp-lock-ico svg { width: 12px; height: 12px; stroke-width: 2.3; }
+.mp-item.active .mp-lock-ico { color: rgba(255, 255, 255, 0.92); }
+
+/* Thanh tính nhẩm nhanh trong ô Số tiền */
+.calc-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+}
+.calc-ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.calc-op-btn {
+  width: 34px;
+  height: 30px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+.calc-op-btn:active { transform: scale(0.92); background: var(--accent-soft); color: var(--accent); }
+.calc-op-eq {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent);
+}
+.calc-preview {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Lưới nhiều ảnh hóa đơn (tối đa 3 ảnh) */
+.label-hint { font-weight: 500; opacity: 0.8; }
+.receipt-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.receipt-thumb-card {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+}
+.receipt-thumb-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  cursor: pointer;
+}
+.receipt-thumb-del {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.72);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  line-height: 1;
+}
+
+.tx-receipt-btn { position: relative; }
+.tx-receipt-count {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  line-height: 1;
+}
+
+.detail-receipt-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.detail-receipt-grid.count-1 { grid-template-columns: 1fr; }
+.detail-receipt-grid.count-2 { grid-template-columns: 1fr 1fr; }
+.detail-receipt-grid img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  max-height: 220px;
+  object-fit: cover;
+  border-radius: 11px;
+  display: block;
+  cursor: pointer;
+}
+.detail-receipt-grid.count-1 img { aspect-ratio: auto; }
+
+.gallery-img-wrap { position: relative; }
+.gallery-multi-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.lightbox-body { position: relative; }
+.lightbox-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  z-index: 2;
+}
+.lightbox-prev { left: 12px; }
+.lightbox-next { right: 12px; }
+.lightbox-nav:active { transform: translateY(-50%) scale(0.92); }
+.lightbox-counter {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+}
 /* Skeleton & Toast */
 .skeleton, .skeleton-row {
   display: inline-block; border-radius: 8px;
